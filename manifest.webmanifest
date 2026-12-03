@@ -1,0 +1,16 @@
+{
+  "name": "RescatApp – Rescates y Adopciones",
+  "short_name": "RescatApp",
+  "description": "Gestión de rescates, historial veterinario y adopciones de animales.",
+  "lang": "es",
+  "start_url": "./index.html#/inicio",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1f6f78",
+  "icons": [
+    { "src": "img/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icono-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

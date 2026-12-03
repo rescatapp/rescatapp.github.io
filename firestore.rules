@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// =====================================================================
+// Reglas de seguridad de RescatApp (Cloud Firestore)
+// - Solo usuarios con sesión iniciada Y aprobados por un administrador
+//   pueden ver o modificar los datos.
+// - Una persona nueva solo puede crear su propio perfil, sin aprobar.
+// - Solo los administradores aprueban usuarios y borran registros.
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function conSesion() { return request.auth != null; }
+    function rutaPerfil() { return /databases/$(database)/documents/usuarios/$(request.auth.uid); }
+    function aprobado() {
+      return conSesion() && exists(rutaPerfil()) && get(rutaPerfil()).data.aprobado == true;
+    }
+    function admin() { return aprobado() && get(rutaPerfil()).data.rol == 'admin'; }
+
+    match /usuarios/{uid} {
+      allow read: if conSesion() && (request.auth.uid == uid || admin());
+      allow create: if conSesion() && request.auth.uid == uid
+                    && request.resource.data.aprobado == false
+                    && request.resource.data.rol in ['voluntario', 'veterinario'];
+      allow update: if admin() && uid != request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /animales/{animalId} {
+      allow read: if aprobado();
+      allow create, update: if aprobado()
+                            && request.resource.data.nombre is string
+                            && request.resource.data.estado in ['rescatado', 'tratamiento', 'adopcion', 'adoptado'];
+      allow delete: if admin();
+
+      match /historial/{registroId} {
+        allow read, create: if aprobado();
+        allow update, delete: if aprobado();
+      }
+    }
+
+    match /adopciones/{adopcionId} {
+      allow read, create, update: if aprobado();
+      allow delete: if admin();
+    }
+
+    match /meta/{docId} {
+      allow read, write: if aprobado();
+    }
+  }
+}

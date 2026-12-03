@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Gestión de rescates, historial veterinario y adopciones de animales.">
+  <meta name="theme-color" content="#1f6f78">
+  <title>RescatApp | Rescates y Adopciones</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="img/icono.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/icono-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#vista">Saltar al contenido</a>
+
+  <!-- La aplicación se dibuja aquí con JavaScript -->
+  <div id="raiz">
+    <div class="cargando" role="status"><div class="giro" aria-hidden="true"></div>Cargando RescatApp…</div>
+  </div>
+
+  <!-- Notificaciones para todos los usuarios (incluye lectores de pantalla) -->
+  <div class="avisos" id="avisos" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript><p class="alerta alerta--error">RescatApp necesita JavaScript activado para funcionar.</p></noscript>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
