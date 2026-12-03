@@ -652,7 +652,9 @@ async function vistaAdopcion(c, id) {
    EQUIPO (solo administradores) Y PERFIL
    ========================================================================== */
 async function vistaEquipo(c) {
-  const us = await api.listarUsuarios();
+  // Las cuentas marcadas con "oculto: true" en Firestore (por ejemplo, la dueña
+  // o el soporte técnico) no se muestran a los demás administradores.
+  const us = (await api.listarUsuarios()).filter(u => !u.oculto || u.uid === usuario.uid);
   c.innerHTML = `<div class="encabezado-vista"><div><h1>Equipo</h1><p>Aprueba a las personas que se registran y asigna su rol.</p></div></div>
   <section class="panel"><table class="tabla"><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acceso</th></tr></thead><tbody>
   ${us.map(u => `<tr><td data-label="Nombre">${esc(u.nombre)}</td><td data-label="Correo">${esc(u.email)}</td>
