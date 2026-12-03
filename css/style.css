@@ -1016,14 +1016,15 @@ a.lista__item:hover { background: var(--color-primario-claro); }
 .acciones-fila { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 
 /* Pestañas de la ficha */
-.tabs { display: flex; gap: var(--esp-1); border-bottom: 2px solid var(--color-borde); margin-bottom: var(--esp-6); overflow-x: auto; }
+.tabs { display: flex; gap: var(--esp-1); border-bottom: 2px solid var(--color-borde); margin-bottom: var(--esp-6); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 
 .tab {
   min-height: 44px;
   padding: var(--esp-2) var(--esp-4);
   border: none;
   border-bottom: 3px solid transparent;
-  margin-bottom: -2px;
+  margin-bottom: 0;
   background: none;
   font: inherit;
   font-weight: var(--peso-semibold);
