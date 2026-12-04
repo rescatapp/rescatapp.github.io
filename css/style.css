@@ -1676,3 +1676,19 @@ figure img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .acceso__portada .acceso__lista { display: none; }
   .collage { height: 210px; margin-top: .5rem; }
 }
+.acceso__vet { font-size: .95rem; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); border-radius: 16px; padding: .75rem 1rem; max-width: 46ch; }
+.acceso__vet a { color: #fff; font-weight: 800; }
+.acceso__credito { font-size: .75rem; opacity: .75; margin: 0; }
+.acceso__botones { display: none; gap: .75rem; flex-wrap: wrap; }
+.btn--blanco { background: #fff; color: var(--color-primario-oscuro); border: 2px solid #fff; }
+.btn--blanco:hover { background: #f3faf8; }
+@media (max-width: 767px) {
+  .acceso__botones { display: flex; }
+  .acceso__botones .btn { flex: 1 1 140px; min-height: 52px; font-size: 1.05rem; }
+  .acceso__portada > p:not(.acceso__vet):not(.acceso__credito) { font-size: 1rem; }
+}
+@media (max-width: 767px) {
+  .acceso__botones .btn { justify-content: center; text-align: center; white-space: nowrap; }
+  .acceso__vet { font-size: .9rem; }
+  .acceso__credito { font-size: .7rem; }
+}

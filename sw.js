@@ -1,6 +1,6 @@
 /* Service worker: guarda los archivos de la app para que abra rápido y sin conexión.
    Los datos los maneja Firestore (que ya trabaja sin conexión). */
-const CACHE = 'rescatapp-v8';
+const CACHE = 'rescatapp-v10';
 const ARCHIVOS = ['./', './index.html', './css/style.css', './js/app.js', './js/data.js', './js/config.js', './js/preferencias.js', './manifest.webmanifest', './img/icono.svg', './img/icono-192.png'];
 
 self.addEventListener('install', (e) => {

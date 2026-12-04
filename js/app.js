@@ -201,13 +201,15 @@ function vistaAcceso(modo = 'ingresar', mensaje = '') {
       <h1>Cada rescate, en buenas manos.</h1>
       <p>Encuentra la veterinaria adecuada para cada caso, envía su ficha médica y lleva el control de rescates y adopciones.</p>
       <ul class="acceso__lista"><li>Veterinarias filtradas por problema, urgencia y presupuesto</li><li>Ficha médica del animal enviada a la clínica</li><li>Historial veterinario y adopciones del refugio</li></ul>
-      <a class="btn btn--secundario" href="#/buscar" style="align-self:flex-start">🔎 Buscar veterinaria sin cuenta</a>
+      <div class="acceso__botones"><a class="btn btn--secundario" href="#/registro" data-ir-form>Crear cuenta</a><a class="btn btn--blanco" href="#/ingresar" data-ir-form>Ingresar</a></div>
       <div class="collage" aria-hidden="true">
         <figure class="collage__foto collage__foto--a">${img('abrazo', 560, '', true)}</figure>
         <figure class="collage__foto collage__foto--b">${img('gatitos', 420, '', true)}</figure>
         <figure class="collage__foto collage__foto--c">${img('labrador', 420, '', true)}</figure>
         <span class="collage__sello">❤️ Adopta, no compres</span>
       </div>
+      <p class="acceso__vet">🩺 ¿Tienes una veterinaria o eres veterinario independiente? <a href="#/registro">Crea tu cuenta</a> y elige <strong>“Clínica veterinaria”</strong>.</p>
+      <p class="acceso__credito">Fotos: Unsplash</p>
     </section>
     <section class="acceso__formulario">
       <div class="tarjeta-acceso">
@@ -235,6 +237,14 @@ function vistaAcceso(modo = 'ingresar', mensaje = '') {
   </main>`;
   const form = $('.tarjeta-acceso form');
   $$('[data-ir]').forEach(b => b.onclick = () => vistaAcceso(b.dataset.ir, mensaje));
+  // Botones de la portada: abren el formulario y bajan hasta él (útil en el celular)
+  $$('[data-ir-form]').forEach(b => b.onclick = (e) => {
+    e.preventDefault();
+    const m = b.getAttribute('href').slice(2);
+    if (m !== modo) vistaAcceso(m, mensaje);
+    const t = $('.tarjeta-acceso'); t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => { const f = $(m === 'registro' ? '#tipo' : '#correo'); if (f) f.focus({ preventScroll: true }); }, 400);
+  });
   $('[data-ver]').onclick = (e) => { const c = $('#clave'); const ver = c.type === 'password'; c.type = ver ? 'text' : 'password'; e.target.textContent = ver ? 'Ocultar' : 'Mostrar'; e.target.setAttribute('aria-pressed', ver); };
   if (registro) {
     const mostrarRol = () => $('#grupo-rol').classList.toggle('oculto', form.tipo.value !== 'equipo');
@@ -340,8 +350,9 @@ const avisoDemo = () => MODO_DEMO ? `<p class="alerta alerta--advertencia aviso-
 /* ==========================================================================
    ENRUTADOR
    ========================================================================== */
-const RUTAS_PUBLICAS = ['buscar', 'clinica', 'ingresar', 'registro'];
-const rutaInicial = () => !usuario ? 'buscar' : esClinica() ? 'bandeja' : esEquipo() ? 'inicio' : 'buscar';
+// Sin cuenta solo se puede ingresar o registrarse; el directorio es solo para usuarios
+const RUTAS_PUBLICAS = ['ingresar', 'registro'];
+const rutaInicial = () => !usuario ? 'ingresar' : esClinica() ? 'bandeja' : esEquipo() ? 'inicio' : 'buscar';
 
 async function enrutar() {
   const [ruta, qs] = (location.hash.slice(2) || rutaInicial()).split('?');
@@ -914,7 +925,7 @@ async function vistaBuscar(c, params) {
   <div id="b-alerta"></div>
   <p class="resultado" id="b-resultado" aria-live="polite"></p>
   <div class="grilla-clinicas" id="b-lista"></div>
-  ${usuario ? '' : `<section class="como-funciona" aria-labelledby="cf-titulo">
+  ${esClinica() ? '' : `<section class="como-funciona" aria-labelledby="cf-titulo">
     <h2 id="cf-titulo">¿Cómo funciona?</h2>
     <ol class="pasos">
       <li><span class="pasos__num">1</span><strong>Cuéntanos qué tiene</strong><span>Elige la afección o escribe un síntoma.</span></li>
@@ -922,12 +933,7 @@ async function vistaBuscar(c, params) {
       <li><span class="pasos__num">3</span><strong>Envía el caso</strong><span>La clínica responde y te escribe por WhatsApp.</span></li>
     </ol>
   </section>
-  <section class="unete">
-    <figure class="unete__foto">${img('paseo', 640, '', true)}</figure>
-    <div class="unete__texto"><h2>¿Tienes una veterinaria o eres veterinario independiente?</h2>
-      <p>Aparece en RescatApp y recibe casos de rescatistas y dueños de mascotas de Machala.</p>
-      <a class="btn btn--primario" href="#/registro">Registrar mi veterinaria</a></div>
-  </section>`}
+`}
   ${creditoFotos()}`;
 
   const pintar = () => {
@@ -1295,13 +1301,14 @@ document.addEventListener('submit', (e) => { if (e.target.matches('[data-sin-env
 window.addEventListener('hashchange', enrutar);
 api.alCambiarSesion((u) => {
   usuario = u;
-  if (!u) { if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/buscar'); dibujarPublico(); return enrutar(); }
+  if (!u) { if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/ingresar'); return enrutar(); }
   if (u.tipo === 'equipo' && !u.aprobado) return vistaPendiente();
   dibujarEstructura();
   let volver = '';
   try { volver = sessionStorage.getItem('rescatapp-volver') || ''; sessionStorage.removeItem('rescatapp-volver'); sessionStorage.removeItem('rescatapp-motivo'); } catch { /* nada */ }
   // Rutas que sirven para cualquier tipo de cuenta; las demás dependen del tipo
-  const permitida = (h) => /^#\/(buscar|clinica\/|enviar|caso\/|mis-casos|perfil)/.test(h)
+  const permitida = (h) => /^#\/(caso\/|perfil)/.test(h)
+    || (!esClinica() && /^#\/(buscar|clinica\/|enviar|mis-casos)/.test(h))
     || (esClinica() && /^#\/(bandeja|mi-clinica)/.test(h))
     || (esEquipo() && /^#\/(inicio|rescates|animal|adopcion|equipo|clinicas)/.test(h));
   if (volver && permitida(volver)) location.hash = volver;

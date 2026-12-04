@@ -106,13 +106,13 @@ service cloud.firestore {
              && (d().get('lat', null) == null || d().lat is number)
              && (d().get('lng', null) == null || d().lng is number);
     }
-    // Cualquiera (incluso sin cuenta) ve las clínicas activas.
+    // Solo usuarios con cuenta ven las clínicas activas.
     // Cada clínica edita su propio perfil, pero solo un admin la activa,
     // le asigna plan o le pone el sello de "verificada".
     match /clinicas/{clinicaId} {
-      allow read: if resource.data.activa == true
-                  || (conSesion() && request.auth.uid == clinicaId)
-                  || admin();
+      allow read: if conSesion() && (resource.data.activa == true
+                  || request.auth.uid == clinicaId
+                  || admin());
       allow create: if conSesion() && request.auth.uid == clinicaId
                     && perfil().get('tipo', '') == 'clinica'
                     && d().activa == false && d().plan == ''
