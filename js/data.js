@@ -182,7 +182,7 @@ async function crearApiFirebase() {
    MODO DEMOSTRACIÓN (localStorage)
    ========================================================================== */
 function crearApiDemo() {
-  const KEY = 'rescatapp-demo-v3';
+  const KEY = 'rescatapp-demo-v4';
   const hoy = (d = 0) => { const x = new Date(); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
   const semilla = () => {
     const base = [
@@ -210,7 +210,7 @@ function crearApiDemo() {
         clin('c1', 'Clínica de ejemplo 1 (demo)', 'Machala', 'Centro', ['trauma', 'gastroenterologia', 'respiratorio', 'general'], true, 25, -3.2581, -79.9554, '20% de descuento en consultas a animales rescatados', true, true),
         clin('c2', 'Clínica de ejemplo 2 (demo)', 'Machala', 'Las Palmeras', ['dermatologico', 'oftalmologico', 'general'], false, 20, -3.2650, -79.9470, 'Primera consulta gratis para rescatados'),
         clin('c3', 'Clínica de ejemplo 3 (demo)', 'Machala', 'Puerto Bolívar', ['trauma', 'urinario', 'respiratorio', 'gastroenterologia', 'general'], true, 35, -3.2650, -80.0040, '', true, true),
-        clin('c4', 'Clínica de ejemplo 4 (demo)', 'Pasaje', 'Centro', ['dermatologico', 'urinario', 'oftalmologico', 'general'], false, 15, -3.3260, -79.8070, '10% para rescatistas registrados')
+        clin('c4', 'Clínica de ejemplo 4 (demo)', 'Machala', 'El Cambio', ['dermatologico', 'urinario', 'oftalmologico', 'general'], false, 15, -3.3260, -79.8070, '10% para rescatistas registrados')
       ],
       solicitudes: []
     };

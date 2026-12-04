@@ -103,3 +103,7 @@ Las fotos se guardan comprimidas dentro de la base de datos para **no** necesita
 - **Datos personales:** guarda cédula, teléfono y dirección de adoptantes. En Ecuador aplica la **Ley Orgánica de Protección de Datos Personales**: agrega un aviso de privacidad y pide consentimiento.
 - **Respaldos:** activa las copias de seguridad de Firestore (requieren el plan Blaze).
 - **Dominio propio:** puedes comprar uno (ej. `rescatapp.ec`) y conectarlo en GitHub Pages.
+
+## Fotos
+Las fotos de animalitos vienen de Unsplash (licencia gratuita que permite uso comercial; el crédito a los autores se muestra al pie del buscador).
+Para usar fotos reales de tus rescates: súbelas a `img/fotos/` y cambia la ruta en `FOTOS` dentro de `js/app.js` (por ejemplo `src: 'img/fotos/luna.jpg'`).

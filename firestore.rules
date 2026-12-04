@@ -33,6 +33,7 @@ service cloud.firestore {
     function fotoOpc(campo) { return d().get(campo, '') is string && d().get(campo, '').size() <= 400000; }
     function fecha(v) { return v is string && (v == '' || v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
     function telefono(v) { return v is string && v.size() <= 20; }
+    function afecciones() { return ['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'estado_fisico', 'heridas', 'ortopedico', 'neurologico', 'intoxicacion', 'infeccioso', 'parasitos', 'oidos', 'dental', 'cardiologico', 'endocrino', 'tumores', 'parto', 'comportamiento', 'exoticos', 'preventivo', 'general']; }
 
     // ---------------- Usuarios ----------------
     match /usuarios/{uid} {
@@ -99,8 +100,8 @@ service cloud.firestore {
              && texto(d().direccion, 120) && telefono(d().telefono) && telefono(d().get('whatsapp', ''))
              && textoOpc('horario', 120) && textoOpc('descuentoRescatados', 120)
              && d().get('urgencias24h', false) is bool
-             && d().especialidades is list && d().especialidades.size() >= 1 && d().especialidades.size() <= 10
-             && d().especialidades.hasOnly(['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'general'])
+             && d().especialidades is list && d().especialidades.size() >= 1 && d().especialidades.size() <= 40
+             && d().especialidades.hasOnly(afecciones())
              && (d().get('precioConsulta', null) == null || (d().precioConsulta is number && d().precioConsulta >= 0 && d().precioConsulta <= 1000))
              && (d().get('lat', null) == null || d().lat is number)
              && (d().get('lng', null) == null || d().lng is number);
@@ -139,7 +140,7 @@ service cloud.firestore {
                     && d().remitenteUid == request.auth.uid
                     && d().estado == 'enviada' && d().respuesta == ''
                     && get(/databases/$(database)/documents/clinicas/$(d().clinicaId)).data.activa == true
-                    && d().problema in ['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'general']
+                    && d().problema in afecciones()
                     && d().urgencia in ['emergencia', 'pronto', 'normal']
                     && d().mascota is map && texto(d().mascota.nombre, 120)
                     && texto(d().sintomas, 2000) && d().sintomas.size() >= 10

@@ -110,24 +110,74 @@ function ocupado(boton, si, texto = 'Guardando…') {
    DIRECTORIO DE VETERINARIAS – catálogos
    ========================================================================== */
 const ESPECIALIDADES = {
+  // Las 7 más comunes (se muestran primero)
   trauma: ['🩹', 'Trauma (lesión por trauma, choque, atropello, golpe, caída)'],
-  dermatologico: ['🧴', 'Dermatológico (piel afectada, zonas sin pelo)'],
-  gastroenterologia: ['🍽️', 'Gastroenterología (diarreas y vómitos, no defeca)'],
-  respiratorio: ['🫁', 'Respiratorio (respiración anormal)'],
-  oftalmologico: ['👁️', 'Oftalmológico (ojos afectados)'],
+  dermatologico: ['🧴', 'Dermatológico (piel afectada, zonas sin pelo, sarna, picazón)'],
+  gastroenterologia: ['🍽️', 'Gastroenterología (diarreas y vómitos, no defeca, sin apetito)'],
+  respiratorio: ['🫁', 'Respiratorio (respiración anormal, tos, estornudos, secreción nasal)'],
+  oftalmologico: ['👁️', 'Oftalmológico (ojos afectados, rojos, nublados, con secreción)'],
   urinario: ['💧', 'Tracto urinario y reproductivo (orina de color diferente, no orina, secreciones de color diferente, bultos anormales)'],
+  estado_fisico: ['🛏️', 'Estado físico (postrado, caquéxico, débil)'],
+  // Más afecciones
+  heridas: ['🩸', 'Heridas y quemaduras (cortes, mordeduras, heridas abiertas, quemaduras, gusanos en la herida)'],
+  ortopedico: ['🦴', 'Huesos y articulaciones (cojea, fractura, dolor al moverse, no apoya una pata)'],
+  neurologico: ['🧠', 'Neurológico (convulsiones, temblores, parálisis, desorientación, cabeza inclinada)'],
+  intoxicacion: ['☠️', 'Intoxicación (comió veneno o algo tóxico, babea mucho, convulsiona, pupilas raras)'],
+  infeccioso: ['🦠', 'Enfermedades infecciosas (fiebre, moquillo, parvovirus, decaimiento con diarrea o tos)'],
+  parasitos: ['🐛', 'Parásitos (pulgas, garrapatas, gusanos en heces, barriga hinchada en cachorros)'],
+  oidos: ['👂', 'Oídos (se rasca las orejas, mal olor, sacude la cabeza, secreción)'],
+  dental: ['🦷', 'Boca y dientes (mal aliento, encías inflamadas, dientes rotos, no puede masticar)'],
+  cardiologico: ['❤️', 'Corazón (se cansa rápido, se desmaya, encías pálidas o moradas, tos de noche)'],
+  endocrino: ['⚖️', 'Hormonal o endocrino (toma mucha agua, orina mucho, sube o baja de peso sin razón)'],
+  tumores: ['🔬', 'Tumores y masas (bultos que crecen, masas, heridas que no sanan)'],
+  parto: ['🍼', 'Parto y recién nacidos (parto difícil, gestación, cachorros o gatitos huérfanos)'],
+  comportamiento: ['🐾', 'Comportamiento (agresividad, miedo extremo, ansiedad, se lame sin parar)'],
+  exoticos: ['🦜', 'Animales exóticos y silvestres (aves, conejos, cuyes, reptiles, fauna silvestre)'],
+  preventivo: ['💉', 'Prevención (vacunas, desparasitación, esterilización, chequeo de rescate)'],
   general: ['🩺', 'Otro problema o chequeo general']
+};
+/* Fotos de animalitos – Unsplash (licencia gratuita, permite uso comercial).
+   Puedes cambiarlas por fotos reales de tus rescates poniendo la ruta del archivo, p. ej. 'img/fotos/luna.jpg'. */
+const FOTOS = {
+  abrazo:   { src: 'https://images.unsplash.com/photo-1608745250509-01665ff42018', alt: 'Una joven abraza y besa a su perrito blanco', autor: 'Alexander Grey' },
+  gatitos:  { src: 'https://images.unsplash.com/photo-1570824104453-508955ab713e', alt: 'Gatitos acurrucados en una canasta', autor: 'The Lucky Neko' },
+  gatitos2: { src: 'https://images.unsplash.com/photo-1570824104629-1817c91f7d1d', alt: 'Gatitos de varios colores juntos', autor: 'The Lucky Neko' },
+  labrador: { src: 'https://images.unsplash.com/photo-1593991910463-03658d3de800', alt: 'Perro labrador rescatado con correa roja', autor: 'Madeline Bowen' },
+  paseo:    { src: 'https://images.unsplash.com/photo-1475954704693-ac6850a71ee0', alt: 'Perrito feliz paseando con correa en el parque', autor: 'Justin Veenema' },
+  bano:     { src: 'https://images.unsplash.com/photo-1597603413826-cd1c06b05222', alt: 'Perrita rescatada recibiendo un baño', autor: 'benjamin lehman' }
+};
+const img = (k, ancho = 800, clase = '', decorativa = false) => {
+  const f = FOTOS[k]; const url = /^https?:/.test(f.src) ? `${f.src}?auto=format&fit=crop&w=${ancho}&q=70` : f.src;
+  return `<img class="${clase}" src="${url}" alt="${decorativa ? '' : esc(f.alt)}" loading="lazy" decoding="async">`;
+};
+const creditoFotos = () => `<p class="credito-fotos">Fotos: ${[...new Set(Object.values(FOTOS).filter(f => /unsplash/.test(f.src)).map(f => f.autor))].map(esc).join(', ')} en Unsplash · Hecho con cariño en Machala 🐾</p>`;
+// Si una foto no carga (sin internet), se oculta sin mostrar un ícono roto
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('img-fallida'); }, true);
+
+// Ciudades donde funciona el directorio (agrega más aquí cuando crezca)
+const CIUDADES = ['Machala'];
+const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const AFECCIONES_COMUNES = ['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'estado_fisico'];
+const corto = (k) => espTexto(k).replace(/\s*\(.*$/, '');
+const detalle = (k) => (espTexto(k).match(/\((.*)\)/) || ['', ''])[1];
+const opcionesAfeccion = (sel, permitir = () => true) => {
+  const op = ([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v[0]} ${esc(corto(k))}</option>`;
+  const lista = Object.entries(ESPECIALIDADES).filter(([k]) => permitir(k));
+  return `<optgroup label="Más comunes">${lista.filter(([k]) => AFECCIONES_COMUNES.includes(k)).map(op).join('')}</optgroup>
+    <optgroup label="Otras afecciones">${lista.filter(([k]) => !AFECCIONES_COMUNES.includes(k)).map(op).join('')}</optgroup>`;
 };
 const URGENCIA_CASO = { emergencia: '🚨 Emergencia: necesita atención ya', pronto: '⏰ Pronto: hoy o mañana', normal: '📅 Puede esperar unos días' };
 const BADGE_URGENCIA = { emergencia: 'alta', pronto: 'media', normal: 'baja' };
-const PRESUPUESTOS = { 15: 'Consulta hasta $15', 25: 'Consulta hasta $25', 40: 'Consulta hasta $40' };
+// Rangos de presupuesto (USD) pensados para el bolsillo de toda la gente
+const PRESUPUESTOS = { 5: 'Hasta $5', 10: 'Hasta $10', 15: 'Hasta $15', 20: 'Hasta $20', 25: 'Hasta $25', 30: 'Hasta $30', 40: 'Hasta $40', 50: 'Hasta $50' };
+const opcionesPresupuesto = (sel = '') => Object.entries(PRESUPUESTOS).map(([v, t]) => `<option value="${v}"${v === String(sel) ? ' selected' : ''}>${t}</option>`).join('') + `<option value="50+"${sel === '50+' ? ' selected' : ''}>Más de $50</option>`;
 const SOLICITUD = { enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'No disponible', atendida: 'Atendida', cancelada: 'Cancelada' };
 const BADGE_SOLICITUD = { enviada: 'pendiente', aceptada: 'aprobada', rechazada: 'rechazada', atendida: 'completada', cancelada: 'archivado' };
-const TIPOS_CUENTA = { publico: 'Rescatista o dueño de mascota', clinica: 'Veterinaria o clínica', equipo: 'Equipo del refugio' };
+const TIPOS_CUENTA = { publico: 'Rescatista o dueño de mascota', clinica: 'Clínica veterinaria o veterinario independiente', equipo: 'Equipo del refugio' };
 const PLANES = { '': 'Sin plan', prueba: 'Prueba gratis', mensual: 'Mensual', anual: 'Anual' };
 
 const espTexto = (k) => (ESPECIALIDADES[k] || ['', k])[1];
-const espChip = (k, resaltar = false) => `<span class="chip${resaltar ? ' chip--activo' : ''}"><span aria-hidden="true">${(ESPECIALIDADES[k] || ['🩺'])[0]}</span> ${esc(espTexto(k).split(' (')[0])}</span>`;
+const espChip = (k, resaltar = false) => `<span class="chip${resaltar ? ' chip--activo' : ''}"><span aria-hidden="true">${(ESPECIALIDADES[k] || ['🩺'])[0]}</span> ${esc(corto(k))}</span>`;
 const numeroWa = (t) => String(t || '').replace(/\D/g, '').replace(/^0/, '593');
 const enlaceWa = (t, texto = '') => `https://wa.me/${numeroWa(t)}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
 const dinero = (n) => (n || n === 0) && n !== '' ? '$' + Number(n).toFixed(0) : '—';
@@ -152,6 +202,12 @@ function vistaAcceso(modo = 'ingresar', mensaje = '') {
       <p>Encuentra la veterinaria adecuada para cada caso, envía su ficha médica y lleva el control de rescates y adopciones.</p>
       <ul class="acceso__lista"><li>Veterinarias filtradas por problema, urgencia y presupuesto</li><li>Ficha médica del animal enviada a la clínica</li><li>Historial veterinario y adopciones del refugio</li></ul>
       <a class="btn btn--secundario" href="#/buscar" style="align-self:flex-start">🔎 Buscar veterinaria sin cuenta</a>
+      <div class="collage" aria-hidden="true">
+        <figure class="collage__foto collage__foto--a">${img('abrazo', 560, '', true)}</figure>
+        <figure class="collage__foto collage__foto--b">${img('gatitos', 420, '', true)}</figure>
+        <figure class="collage__foto collage__foto--c">${img('labrador', 420, '', true)}</figure>
+        <span class="collage__sello">❤️ Adopta, no compres</span>
+      </div>
     </section>
     <section class="acceso__formulario">
       <div class="tarjeta-acceso">
@@ -354,8 +410,11 @@ async function vistaInicio(c) {
   const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
 
   c.innerHTML = `${avisoDemo()}
-  <div class="encabezado-vista"><div><h1>${saludo}, ${esc(usuario.nombre.split(' ')[0])} 👋</h1><p>Resumen de los casos de ${esc(ORGANIZACION)}.</p></div>
-    <a class="btn btn--primario" href="#/rescates/nuevo">+ Reportar rescate</a></div>
+  <section class="bienvenida">
+    <div class="bienvenida__texto"><h1>${saludo}, ${esc(usuario.nombre.split(' ')[0])} 👋</h1><p>Gracias por cuidar a los peluditos de ${esc(ORGANIZACION)}. Este es el resumen de hoy.</p>
+      <a class="btn btn--secundario" href="#/rescates/nuevo">+ Reportar rescate</a></div>
+    <figure class="bienvenida__foto" aria-hidden="true">${img('gatitos', 520, '', true)}</figure>
+  </section>
   <section class="estadisticas" aria-label="Resumen de casos">
     <a class="estadistica" href="#/rescates?estado=rescatado"><span class="estadistica__icono" aria-hidden="true">🚑</span><div><span class="estadistica__valor">${cuenta('rescatado')}</span><span class="estadistica__texto">Recién rescatados</span></div></a>
     <a class="estadistica estadistica--advertencia" href="#/rescates?estado=tratamiento"><span class="estadistica__icono" aria-hidden="true">💉</span><div><span class="estadistica__valor">${cuenta('tratamiento')}</span><span class="estadistica__texto">En tratamiento</span></div></a>
@@ -787,10 +846,10 @@ function vistaPerfil(c) {
 /* ==========================================================================
    BUSCADOR DE VETERINARIAS (público)
    ========================================================================== */
-function tarjetaClinica(cl, filtroEsp, animalId, urgente = false) {
+function tarjetaClinica(cl, filtroEsp, animalId, urgente = false, presupuesto = '') {
   const dist = miUbicacion && cl.lat != null && cl.lng != null ? distanciaKm(miUbicacion, cl) : null;
   const esps = (cl.especialidades || []).slice().sort((a, b) => (b === filtroEsp) - (a === filtroEsp));
-  const enviar = `#/enviar?clinica=${cl.id}${filtroEsp ? '&problema=' + filtroEsp : ''}${animalId ? '&animal=' + animalId : ''}${urgente ? '&urgencia=1' : ''}`;
+  const enviar = `#/enviar?clinica=${cl.id}${filtroEsp ? '&problema=' + filtroEsp : ''}${animalId ? '&animal=' + animalId : ''}${urgente ? '&urgencia=1' : ''}${presupuesto ? '&presupuesto=' + presupuesto : ''}`;
   return `<article class="clinica-tarjeta${cl.urgencias24h ? ' clinica-tarjeta--24h' : ''}">
     <div class="clinica-tarjeta__cabecera">
       <span class="miniatura" aria-hidden="true">🏥</span>
@@ -812,25 +871,41 @@ async function vistaBuscar(c, params) {
   const clinicas = await api.listarClinicas();
   const animalId = params.get('animal') || '';
   const animal = animalId && esEquipo() ? await api.obtenerAnimal(animalId) : null;
-  const ciudades = [...new Set(clinicas.map(x => x.ciudad).filter(Boolean))].sort();
   const urg = params.get('urgencia') === '1';
   c.innerHTML = `${avisoDemo()}
   <section class="buscador-hero">
-    <h1>Encuentra la veterinaria indicada</h1>
-    <p>Filtra por la afección de la mascota, la urgencia y tu presupuesto. Luego envía el caso con su ficha médica.</p>
+    <div class="buscador-hero__texto">
+    <span class="etiqueta-suave">🐾 Veterinarias de Machala</span>
+    <h1>Encuentra la veterinaria indicada para tu peludito</h1>
+    <p>Elige qué tiene, cuánto puedes pagar y te mostramos quién puede atenderlo. Envía el caso con su ficha médica en un minuto.</p>
+    <ul class="confianza"><li>✔ Verificadas</li><li>💵 Desde $5</li><li>🚨 Emergencias 24 h</li></ul>
     ${animal ? `<p class="alerta alerta--exito" style="margin-top:1rem">🐾 Buscando veterinaria para <strong>${esc(animal.nombre)}</strong> (${esc(animal.codigo)}). Su ficha médica se adjuntará al enviar el caso.</p>` : ''}
+    </div>
+    <div class="buscador-hero__fotos" aria-hidden="true">
+      <figure class="hero-foto hero-foto--grande">${img('abrazo', 640, '', true)}</figure>
+      <figure class="hero-foto hero-foto--chica">${img('gatitos2', 360, '', true)}</figure>
+    </div>
+  </section>
+  <section class="afecciones" aria-labelledby="af-titulo">
+    <h2 id="af-titulo">¿Qué tiene la mascota?</h2>
+    <p>Toca la opción que más se parezca. Te mostramos las veterinarias que atienden ese problema.</p>
+    <div class="form-grupo afecciones__busca"><label class="form-label" for="af-busca">¿No la encuentras? Escribe un síntoma</label>
+      <input class="form-control" type="search" id="af-busca" maxlength="60" placeholder="Ej.: cojea, convulsiones, pulgas, no come"></div>
+    <div class="afecciones__grilla" id="af-comunes">${AFECCIONES_COMUNES.map(k => ((k, v) => `<button type="button" class="afeccion" data-af="${k}" data-texto="${esc((v[1]).toLowerCase())}" aria-pressed="${params.get('problema') === k}"><span class="afeccion__icono" aria-hidden="true">${v[0]}</span><span>${esc(corto(k))}<small>${esc(detalle(k))}</small></span></button>`)(k, ESPECIALIDADES[k])).join('')}</div>
+    <div class="afecciones__grilla afecciones__mas" id="af-mas" ${AFECCIONES_COMUNES.includes(params.get('problema')) || !params.get('problema') ? 'hidden' : ''}>${Object.entries(ESPECIALIDADES).filter(([k]) => !AFECCIONES_COMUNES.includes(k)).map(([k, v]) => ((k, v) => `<button type="button" class="afeccion" data-af="${k}" data-texto="${esc((v[1]).toLowerCase())}" aria-pressed="${params.get('problema') === k}"><span class="afeccion__icono" aria-hidden="true">${v[0]}</span><span>${esc(corto(k))}<small>${esc(detalle(k))}</small></span></button>`)(k, v)).join('')}</div>
+    <p class="afecciones__nada" id="af-nada" hidden>No encontramos ese síntoma. Elige <strong>"Otro problema o chequeo general"</strong> y descríbelo al enviar el caso.</p>
+    <button type="button" class="btn btn--contorno afecciones__ver" id="af-ver" aria-controls="af-mas" aria-expanded="false">➕ Ver más afecciones (${Object.keys(ESPECIALIDADES).length - AFECCIONES_COMUNES.length})</button>
   </section>
   <form class="filtros filtros--buscador" role="search" aria-label="Filtrar veterinarias" data-sin-envio>
     <div class="form-grupo form-grupo--busqueda"><label class="form-label" for="b-problema">¿Qué afección tiene?</label>
-      <select class="form-control" id="b-problema"><option value="">Cualquier afección</option>${Object.entries(ESPECIALIDADES).map(([k, v]) => `<option value="${k}"${params.get('problema') === k ? ' selected' : ''}>${v[0]} ${esc(v[1])}</option>`).join('')}</select></div>
+      <select class="form-control" id="b-problema"><option value="">Cualquier afección</option>${opcionesAfeccion(params.get('problema') || '')}</select></div>
     <label class="casilla casilla--urgente"><input type="checkbox" id="b-urgencia"${urg ? ' checked' : ''}> 🚨 Es una emergencia (abiertas 24 h)</label>
     <button type="button" class="btn btn--contorno filtros__boton" aria-expanded="false" aria-controls="b-extra">⚙ Más filtros</button>
+    <div class="form-grupo"><label class="form-label" for="b-ciudad">📍 Ciudad</label>
+      <select class="form-control" id="b-ciudad">${CIUDADES.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+    <div class="form-grupo"><label class="form-label" for="b-presupuesto">💵 ¿Cuánto puedes pagar por la consulta?</label>
+      <select class="form-control" id="b-presupuesto"><option value="">Cualquier precio</option>${opciones(PRESUPUESTOS, '')}</select></div>
     <div class="filtros__extra" id="b-extra">
-    <div class="form-grupo"><label class="form-label" for="b-presupuesto">Presupuesto</label>
-      <select class="form-control" id="b-presupuesto"><option value="">Cualquiera</option>${opciones(PRESUPUESTOS, '')}</select></div>
-    <div class="form-grupo"><label class="form-label" for="b-ciudad">Ciudad</label>
-      <select class="form-control" id="b-ciudad"><option value="">Todas</option>${ciudades.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
-    <div class="form-grupo"><label class="form-label" for="b-texto">Nombre</label><input class="form-control" type="search" id="b-texto" placeholder="Nombre de la clínica"></div>
     <label class="casilla"><input type="checkbox" id="b-descuento"> 🐾 Con descuento a rescatados</label>
     <label class="casilla"><input type="checkbox" id="b-verificada"> ✔ Solo verificadas</label>
     </div>
@@ -838,21 +913,55 @@ async function vistaBuscar(c, params) {
   </form>
   <div id="b-alerta"></div>
   <p class="resultado" id="b-resultado" aria-live="polite"></p>
-  <div class="grilla-clinicas" id="b-lista"></div>`;
+  <div class="grilla-clinicas" id="b-lista"></div>
+  ${usuario ? '' : `<section class="como-funciona" aria-labelledby="cf-titulo">
+    <h2 id="cf-titulo">¿Cómo funciona?</h2>
+    <ol class="pasos">
+      <li><span class="pasos__num">1</span><strong>Cuéntanos qué tiene</strong><span>Elige la afección o escribe un síntoma.</span></li>
+      <li><span class="pasos__num">2</span><strong>Elige la veterinaria</strong><span>Según tu presupuesto y si es emergencia.</span></li>
+      <li><span class="pasos__num">3</span><strong>Envía el caso</strong><span>La clínica responde y te escribe por WhatsApp.</span></li>
+    </ol>
+  </section>
+  <section class="unete">
+    <figure class="unete__foto">${img('paseo', 640, '', true)}</figure>
+    <div class="unete__texto"><h2>¿Tienes una veterinaria o eres veterinario independiente?</h2>
+      <p>Aparece en RescatApp y recibe casos de rescatistas y dueños de mascotas de Machala.</p>
+      <a class="btn btn--primario" href="#/registro">Registrar mi veterinaria</a></div>
+  </section>`}
+  ${creditoFotos()}`;
 
   const pintar = () => {
     const esp = $('#b-problema').value, pres = Number($('#b-presupuesto').value || 0), ciu = $('#b-ciudad').value;
-    const txt = $('#b-texto').value.trim().toLowerCase(), u = $('#b-urgencia').checked, des = $('#b-descuento').checked, ver = $('#b-verificada').checked;
+    const u = $('#b-urgencia').checked, des = $('#b-descuento').checked, ver = $('#b-verificada').checked;
     let lista = clinicas.filter(x => (!esp || (x.especialidades || []).includes(esp)) && (!pres || !x.precioConsulta || Number(x.precioConsulta) <= pres)
-      && (!ciu || x.ciudad === ciu) && (!txt || (x.nombre || '').toLowerCase().includes(txt)) && (!u || x.urgencias24h) && (!des || x.descuentoRescatados) && (!ver || x.verificada));
+      && (!ciu || normal(x.ciudad) === normal(ciu)) && (!u || x.urgencias24h) && (!des || x.descuentoRescatados) && (!ver || x.verificada));
     if (miUbicacion) lista = lista.map(x => ({ x, d: x.lat != null ? distanciaKm(miUbicacion, x) : 1e9 })).sort((a, b) => a.d - b.d).map(o => o.x);
     else lista.sort((a, b) => (!!b.verificada - !!a.verificada) || (a.nombre || '').localeCompare(b.nombre || ''));
     $('#b-alerta').innerHTML = u ? `<p class="alerta alerta--error" role="status" style="margin-bottom:1rem">🚨 Si el animal no respira, sangra mucho o está inconsciente, <strong>llama directamente</strong> a la clínica más cercana mientras lo trasladas.</p>` : '';
-    $('#b-resultado').textContent = `${lista.length} ${lista.length === 1 ? 'veterinaria encontrada' : 'veterinarias encontradas'}`;
-    $('#b-lista').innerHTML = lista.length ? lista.map(x => tarjetaClinica(x, esp, animalId, u)).join('')
+    $('#b-resultado').textContent = `${lista.length} ${lista.length === 1 ? 'veterinaria' : 'veterinarias'} en ${ciu}${esp ? ' para ' + corto(esp) : ''}${pres ? ', consulta hasta $' + pres : ''}`;
+    $('#b-lista').innerHTML = lista.length ? lista.map(x => tarjetaClinica(x, esp, animalId, u, pres || '')).join('')
       : `<div class="vacio" style="grid-column:1/-1"><span class="vacio__icono" aria-hidden="true">🔍</span>No encontramos veterinarias con esos filtros. Prueba con menos filtros${u ? ' o llama a la clínica más cercana' : ''}.</div>`;
   };
   $$('.filtros--buscador input, .filtros--buscador select').forEach(el => el.addEventListener('input', pintar));
+  const marcarAfeccion = () => $$('.afeccion').forEach(b => b.setAttribute('aria-pressed', b.dataset.af === $('#b-problema').value));
+  $('#b-problema').addEventListener('input', marcarAfeccion);
+  const mas = $('#af-mas'), ver = $('#af-ver');
+  const mostrarMas = (si) => { mas.hidden = !si; ver.setAttribute('aria-expanded', si); ver.textContent = si ? '➖ Ver menos afecciones' : `➕ Ver más afecciones (${mas.children.length})`; };
+  mostrarMas(!mas.hidden);
+  ver.onclick = () => mostrarMas(mas.hidden);
+  const sinTildes = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  $('#af-busca').addEventListener('input', (e) => {
+    const q = sinTildes(e.target.value.trim());
+    let n = 0;
+    $$('.afeccion').forEach(b => { const ok = !q || sinTildes(b.dataset.texto).includes(q); b.hidden = !ok; if (ok) n++; });
+    if (q) { mas.hidden = false; ver.hidden = true; } else { ver.hidden = false; mostrarMas(false); }
+    $('#af-nada').hidden = n > 0;
+  });
+  $$('.afeccion').forEach(b => b.onclick = () => {
+    $('#b-problema').value = b.getAttribute('aria-pressed') === 'true' ? '' : b.dataset.af;
+    marcarAfeccion(); pintar();
+    $('#b-resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   const bf = $('.filtros--buscador .filtros__boton');
   bf.onclick = () => { const a = bf.getAttribute('aria-expanded') !== 'true'; bf.setAttribute('aria-expanded', a); $('#b-extra').classList.toggle('abierto', a); };
   $('#b-ubicacion').onclick = () => {
@@ -928,11 +1037,11 @@ async function vistaEnviarCaso(c, params) {
     ${campo('m-edad', 'Edad aproximada', entrada('m-edad', 'text', animal?.edad || '', 'placeholder="Ej.: 3 años"'))}
     ${campo('m-peso', 'Peso aproximado (kg)', entrada('m-peso', 'number', '', 'min="0" step="0.1" inputmode="decimal"'))}
     <h2 class="form-grupo--completo" style="font-size:var(--texto-lg);margin:1rem 0 0">¿Qué le pasa?</h2>
-    ${campo('problema', 'Afección', `<select class="form-control" id="problema" name="problema" aria-describedby="problema-error"><option value="">Seleccione</option>${Object.entries(ESPECIALIDADES).filter(([k]) => (cl.especialidades || []).includes(k) || k === 'general').map(([k, v]) => `<option value="${k}"${k === problema ? ' selected' : ''}>${v[0]} ${esc(v[1])}</option>`).join('')}</select>`, { requerido: true })}
+    ${campo('problema', 'Afección', `<select class="form-control" id="problema" name="problema" aria-describedby="problema-error"><option value="">Seleccione</option>${opcionesAfeccion(problema, (x) => (cl.especialidades || []).includes(x) || x === 'general')}</select>`, { requerido: true })}
     ${campo('urgencia', 'Urgencia', selector('urgencia', URGENCIA_CASO, params.get('urgencia') === '1' ? 'emergencia' : 'pronto'), { requerido: true })}
     ${campo('sintomas', 'Síntomas y desde cuándo', area('sintomas', animal?.observaciones || '', 'Ej.: Desde ayer no come, vomita y está muy decaído.'), { requerido: true, completo: true })}
     ${campo('antecedentes', 'Antecedentes (vacunas, medicamentos, alergias, enfermedades)', area('antecedentes', '', 'Ej.: Vacunado contra la rabia en 2025. Sin alergias conocidas.'), { completo: true })}
-    ${campo('presupuesto', 'Presupuesto aproximado (USD)', entrada('presupuesto', 'number', '', 'min="0" step="1" inputmode="numeric" placeholder="Ej.: 30"'), { ayuda: 'Ayuda a la clínica a proponerte opciones.' })}
+    ${campo('presupuesto', 'Presupuesto aproximado', `<select class="form-control" id="presupuesto" name="presupuesto" aria-describedby="presupuesto-ayuda"><option value="">Prefiero no decir</option>${opcionesPresupuesto(params.get('presupuesto') || '')}</select>`, { ayuda: 'Ayuda a la clínica a proponerte opciones según lo que puedes pagar.' })}
     ${campo('contacto', 'Tu celular / WhatsApp', entrada('contacto', 'tel', usuario.telefono || '', 'inputmode="tel" placeholder="0991234567"'), { requerido: true })}
     <div class="form-grupo form-grupo--completo">
       <span class="form-label" id="foto-etq">Foto del animal o de la lesión</span>
@@ -1037,7 +1146,7 @@ async function vistaCaso(c, id) {
         <div class="panel__cuerpo">
           ${s.foto ? `<div class="ficha__foto" style="max-width:320px;margin-bottom:1rem"><img src="${s.foto}" alt="Foto de ${esc(m.nombre || 'el animal')}"></div>` : ''}
           <dl class="datos"><div><dt>Especie</dt><dd>${esc(ESPECIES[m.especie] || m.especie || '—')}</dd></div><div><dt>Edad</dt><dd>${esc(m.edad || '—')}</dd></div><div><dt>Peso</dt><dd>${m.peso ? esc(m.peso) + ' kg' : '—'}</dd></div>
-            <div><dt>Afección</dt><dd>${esc(espTexto(s.problema))}</dd></div><div><dt>Presupuesto</dt><dd>${s.presupuesto ? '$' + esc(s.presupuesto) : 'No indicado'}</dd></div>
+            <div><dt>Afección</dt><dd>${esc(espTexto(s.problema))}</dd></div><div><dt>Presupuesto</dt><dd>${!s.presupuesto ? 'No indicado' : s.presupuesto === '50+' ? 'Más de $50' : 'Hasta $' + esc(s.presupuesto)}</dd></div>
             <div><dt>Remitente</dt><dd>${esc({ rescatista: 'Rescatista', dueno: 'Dueño(a)', refugio: 'Refugio' }[s.tipoRemitente] || '—')}</dd></div></dl>
           <h3 style="font-size:var(--texto-base)">Síntomas</h3><p style="white-space:pre-line">${esc(s.sintomas)}</p>
           ${s.antecedentes ? `<h3 style="font-size:var(--texto-base);margin-top:.75rem">Antecedentes</h3><p style="white-space:pre-line">${esc(s.antecedentes)}</p>` : ''}
@@ -1098,7 +1207,7 @@ async function vistaMiClinica(c) {
   <form class="formulario" novalidate>
     ${campo('c-nombre', 'Nombre de la clínica', entrada('c-nombre', 'text', cl.nombre, 'maxlength="80"'), { requerido: true, completo: true })}
     ${campo('c-desc', 'Descripción', area('c-desc', cl.descripcion, 'Ej.: Atención con cariño desde 2010. Contamos con quirófano y hospitalización.'), { completo: true })}
-    ${campo('c-ciudad', 'Ciudad', entrada('c-ciudad', 'text', cl.ciudad, 'placeholder="Ej.: Machala"'), { requerido: true })}
+    ${campo('c-ciudad', 'Ciudad', `<select class="form-control" id="c-ciudad" name="c-ciudad" aria-describedby="c-ciudad-error">${CIUDADES.map(x => `<option${normal(x) === normal(cl.ciudad) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`, { requerido: true, ayuda: 'Por ahora RescatApp funciona en Machala.' })}
     ${campo('c-zona', 'Barrio / sector', entrada('c-zona', 'text', cl.zona, 'placeholder="Ej.: Centro"'))}
     ${campo('c-dir', 'Dirección', entrada('c-dir', 'text', cl.direccion, 'placeholder="Ej.: Av. 25 de Junio y Guayas"'), { requerido: true, completo: true })}
     ${campo('c-tel', 'Teléfono', entrada('c-tel', 'tel', cl.telefono, 'inputmode="tel"'), { requerido: true })}
@@ -1107,6 +1216,7 @@ async function vistaMiClinica(c) {
     <label class="casilla form-grupo--completo"><input type="checkbox" id="c-24h"${cl.urgencias24h ? ' checked' : ''}> 🚨 Atendemos emergencias las 24 horas</label>
     <fieldset class="form-grupo form-grupo--completo" style="border:0;padding:0;margin:0">
       <legend class="form-label form-label--requerido">Afecciones que atienden</legend>
+      <button type="button" class="btn btn--contorno btn--chico" id="esp-todas">☑ Marcar todas</button>
       <div class="casillas">${Object.entries(ESPECIALIDADES).map(([k, v]) => `<label class="casilla"><input type="checkbox" name="esp" value="${k}"${(cl.especialidades || []).includes(k) ? ' checked' : ''}> ${v[0]} ${esc(v[1])}</label>`).join('')}</div>
       <span class="form-error" id="esp-error" aria-live="polite"></span>
     </fieldset>
@@ -1128,6 +1238,7 @@ async function vistaMiClinica(c) {
       () => avisar('No se pudo obtener la ubicación. Revisa el permiso del navegador.', 'error'), { enableHighAccuracy: true, timeout: 10000 });
   };
   $('#ubic-quitar').onclick = () => { ubic = null; pintarUbic(); };
+  $('#esp-todas').onclick = () => { const cs = $$('input[name=esp]', form); const todas = cs.every(x => x.checked); cs.forEach(x => { x.checked = !todas; }); $('#esp-todas').textContent = todas ? '☑ Marcar todas' : '☐ Desmarcar todas'; };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const esps = $$('input[name=esp]:checked', form).map(x => x.value);
