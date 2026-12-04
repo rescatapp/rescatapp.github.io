@@ -401,6 +401,7 @@ async function enrutar() {
     const sec = { animal: 'rescates', adopcion: 'adopciones', clinica: 'buscar', enviar: 'buscar', caso: esClinica() ? 'bandeja' : 'mis-casos' }[p[0]] || (p[0] === 'rescates' && p[1] === 'nuevo' ? 'nuevo' : p[0]);
     marcarMenu(sec);
     const h1 = $('h1', c); if (h1) document.title = h1.textContent.trim() + ' | RescatApp';
+    if (alarma.n) marcarPendientes(alarma.n);
     $('#vista').focus({ preventScroll: true });
   } catch (e) {
     console.error(e);
@@ -1139,8 +1140,10 @@ async function vistaBandeja(c, params) {
   ${!perfilClinica ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">👋 Bienvenida. Primero <a href="#/mi-clinica"><strong>completa el perfil de tu clínica</strong></a> para aparecer en el buscador.</p>`
     : !perfilClinica.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">⏳ Tu clínica todavía no aparece en el buscador. Se publicará cuando el equipo de RescatApp active tu suscripción.</p>` : ''}
   <div class="encabezado-vista"><div><h1>Casos recibidos</h1><p>Animales que rescatistas y dueños quieren traer a tu clínica.</p></div></div>
+  ${panelAlarma()}
   <div class="tabs" aria-label="Filtrar por estado">${[['enviada', 'Nuevos'], ['aceptada', 'Aceptados'], ['atendida', 'Atendidos'], ['todas', 'Todos']].map(([k, t]) => `<a class="tab" href="#/bandeja?estado=${k}" ${filtro === k ? 'aria-current="page" aria-selected="true"' : ''} style="text-decoration:none">${t} (${n(k)})</a>`).join('')}</div>
   ${vis.length ? `<div class="pila">${vis.map(s => tarjetaCaso(s, true)).join('')}</div>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">📥</span>No hay casos ${filtro === 'enviada' ? 'nuevos' : 'en esta sección'}.</div></div>`}`;
+  conectarPanelAlarma(c, () => vistaBandeja(c, params));
 }
 
 async function vistaCaso(c, id) {
@@ -1329,6 +1332,107 @@ async function vistaAdminClinicas(c) {
   });
 }
 
+
+/* ==========================================================================
+   ALARMA DE CASOS NUEVOS (veterinarias y veterinarios independientes)
+   Mientras la app esté abierta (aunque sea en otra pestaña o minimizada),
+   cada caso nuevo suena, vibra, muestra un aviso grande y una notificación.
+   ========================================================================== */
+const alarma = { quitar: null, vistos: null, audio: null };
+const alarmaActiva = () => { try { return localStorage.getItem('rescatapp-alarma') !== 'no'; } catch { return true; } };
+function prepararSonido() {
+  try { if (!alarma.audio) alarma.audio = new (window.AudioContext || window.webkitAudioContext)(); if (alarma.audio.state === 'suspended') alarma.audio.resume(); } catch { /* sin audio */ }
+}
+// Los navegadores solo dejan sonar después de que la persona toca la pantalla
+['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, prepararSonido, { passive: true }));
+function sonarAlarma(urgente) {
+  const ctx = alarma.audio; if (!ctx || !alarmaActiva()) return;
+  const notas = urgente ? [988, 784, 988, 784, 988, 784] : [784, 988, 1319];
+  notas.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * 0.22;
+    o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.start(t); o.stop(t + 0.21);
+  });
+  try { navigator.vibrate && navigator.vibrate(urgente ? [300, 120, 300, 120, 300] : [200, 100, 200]); } catch { /* nada */ }
+}
+async function notificacionSistema(s) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const titulo = `${s.urgencia === 'emergencia' ? '🚨 EMERGENCIA' : '🐾 Nuevo caso'}: ${s.mascota?.nombre || 'Mascota'}`;
+  const op = { body: `${corto(s.problema)} · de ${s.remitenteNombre || 'un rescatista'}`, tag: 'caso-' + s.id, icon: 'img/icono-192.png', badge: 'img/icono-192.png', data: { url: './#/caso/' + s.id }, requireInteraction: s.urgencia === 'emergencia' };
+  try { const r = await navigator.serviceWorker?.getRegistration(); if (r) return r.showNotification(titulo, op); new Notification(titulo, op); } catch { /* nada */ }
+}
+function marcarPendientes(n) {
+  alarma.n = n;
+  $$('[data-sec="bandeja"]').forEach(a => {
+    let b = a.querySelector('.contador-casos');
+    if (!b) { b = document.createElement('span'); b.className = 'contador-casos'; a.appendChild(b); }
+    b.textContent = n; b.hidden = !n; b.setAttribute('aria-label', `${n} casos nuevos`);
+  });
+  document.title = document.title.replace(/^\(\d+\) /, '');
+  if (n) document.title = `(${n}) ${document.title}`;
+}
+function avisoGrande(nuevos) {
+  $('.aviso-caso')?.remove();
+  const s = nuevos[0], urg = nuevos.some(x => x.urgencia === 'emergencia');
+  const el = document.createElement('div');
+  el.className = 'aviso-caso' + (urg ? ' aviso-caso--urgente' : '');
+  el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-live', 'assertive');
+  el.innerHTML = `<span class="aviso-caso__icono" aria-hidden="true">${urg ? '🚨' : '🔔'}</span>
+    <div><strong>${nuevos.length > 1 ? `${nuevos.length} casos nuevos` : urg ? '¡Caso de EMERGENCIA!' : '¡Tienes un caso nuevo!'}</strong>
+    <span>${esc(s.mascota?.nombre || 'Mascota')} · ${esc(corto(s.problema))} · de ${esc(s.remitenteNombre || '')}</span></div>
+    <a class="btn btn--secundario btn--sm" href="${nuevos.length > 1 ? '#/bandeja' : '#/caso/' + s.id}">Ver caso</a>
+    <button type="button" class="aviso-caso__cerrar" aria-label="Cerrar aviso">×</button>`;
+  document.body.appendChild(el);
+  el.querySelector('a').onclick = () => el.remove();
+  el.querySelector('button').onclick = () => el.remove();
+}
+function iniciarAlarma() {
+  detenerAlarma();
+  if (!usuario || !esClinica()) return;
+  alarma.vistos = null;
+  alarma.quitar = api.escucharSolicitudesRecibidas(usuario.uid, (lista) => {
+    const pendientes = lista.filter(s => s.estado === 'enviada');
+    marcarPendientes(pendientes.length);
+    if (alarma.vistos === null) {            // primera lectura: solo avisa si hay casos esperando
+      alarma.vistos = new Set(lista.map(s => s.id));
+      if (pendientes.length) { avisoGrande(pendientes); sonarAlarma(pendientes.some(s => s.urgencia === 'emergencia')); }
+      return;
+    }
+    const nuevos = lista.filter(s => !alarma.vistos.has(s.id) && s.estado === 'enviada');
+    lista.forEach(s => alarma.vistos.add(s.id));
+    if (!nuevos.length) return;
+    sonarAlarma(nuevos.some(s => s.urgencia === 'emergencia'));
+    avisoGrande(nuevos);
+    nuevos.forEach(notificacionSistema);
+    if (location.hash.startsWith('#/bandeja')) enrutar();
+  });
+}
+function detenerAlarma() { if (alarma.quitar) { alarma.quitar(); alarma.quitar = null; } $('.aviso-caso')?.remove(); }
+function panelAlarma() {
+  const permiso = 'Notification' in window ? Notification.permission : 'no-soportado';
+  const activa = alarmaActiva();
+  return `<section class="panel-alarma${activa ? '' : ' panel-alarma--apagada'}">
+    <span class="panel-alarma__icono" aria-hidden="true">${activa ? '🔔' : '🔕'}</span>
+    <div><strong>Alarma de casos nuevos: ${activa ? 'activada' : 'apagada'}</strong>
+      <span>${activa ? (permiso === 'granted' ? 'Suena, vibra y te llega una notificación cuando entra un caso. Deja RescatApp abierta.' : 'Suena y vibra cuando entra un caso. Toca “Probar” para activar también las notificaciones del celular.') : 'No sonará cuando lleguen casos.'}</span></div>
+    <div class="acciones-fila"><button type="button" class="btn btn--primario btn--sm" id="alarma-probar">🔊 Probar alarma</button>
+      <button type="button" class="btn btn--contorno btn--sm" id="alarma-cambiar">${activa ? 'Apagar' : 'Encender'}</button></div>
+  </section>`;
+}
+function conectarPanelAlarma(c, recargar) {
+  $('#alarma-probar', c).onclick = async () => {
+    prepararSonido();
+    try { localStorage.setItem('rescatapp-alarma', 'si'); } catch { /* nada */ }
+    if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* nada */ } }
+    sonarAlarma(false);
+    notificacionSistema({ id: 'prueba', urgencia: 'normal', mascota: { nombre: 'Prueba' }, problema: 'general', remitenteNombre: 'RescatApp' });
+    avisar('Así sonará cuando llegue un caso.');
+    recargar();
+  };
+  $('#alarma-cambiar', c).onclick = () => { try { localStorage.setItem('rescatapp-alarma', alarmaActiva() ? 'no' : 'si'); } catch { /* nada */ } recargar(); };
+}
+
 /* ==========================================================================
    INICIO DE LA APLICACIÓN
    ========================================================================== */
@@ -1338,9 +1442,10 @@ document.addEventListener('submit', (e) => { if (e.target.matches('[data-sin-env
 window.addEventListener('hashchange', enrutar);
 api.alCambiarSesion((u) => {
   usuario = u;
-  if (!u) { if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/ingresar'); return enrutar(); }
+  if (!u) { detenerAlarma(); if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/ingresar'); return enrutar(); }
   if (u.tipo === 'equipo' && !u.aprobado) return vistaPendiente();
   dibujarEstructura();
+  if (esClinica()) iniciarAlarma(); else detenerAlarma();
   let volver = '';
   try { volver = sessionStorage.getItem('rescatapp-volver') || ''; sessionStorage.removeItem('rescatapp-volver'); sessionStorage.removeItem('rescatapp-motivo'); } catch { /* nada */ }
   // Rutas que sirven para cualquier tipo de cuenta; las demás dependen del tipo

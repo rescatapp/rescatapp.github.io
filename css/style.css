@@ -1693,3 +1693,34 @@ figure img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .acceso__credito { font-size: .7rem; }
 }
 .acciones-celda { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
+
+/* 17. Alarma de casos nuevos */
+.contador-casos { margin-left: auto; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: #c0392b; color: #fff; font-size: .8rem; font-weight: 900; display: inline-grid; place-items: center; animation: latido 1.4s ease-in-out infinite; }
+.pestanas .contador-casos { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; min-width: 20px; height: 20px; font-size: .72rem; }
+.pestanas a { position: relative; }
+.contador-casos[hidden] { display: none; }
+@keyframes latido { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+.aviso-caso { position: fixed; z-index: 60; left: 50%; top: 14px; transform: translateX(-50%); width: min(560px, calc(100% - 24px));
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: .75rem; padding: .9rem 1rem;
+  background: var(--color-primario-oscuro); color: #fff; border-radius: 18px; box-shadow: 0 16px 40px rgba(0,0,0,.3); animation: entrar .35s ease-out; }
+.aviso-caso--urgente { background: #b3261e; animation: entrar .35s ease-out, sacudir .5s ease-in-out .35s 3; }
+.aviso-caso strong { display: block; font-size: 1.05rem; }
+.aviso-caso span { font-size: .9rem; opacity: .95; }
+.aviso-caso__icono { font-size: 1.8rem; }
+.aviso-caso__cerrar { background: transparent; border: 0; color: #fff; font-size: 1.6rem; line-height: 1; cursor: pointer; padding: .25rem .4rem; }
+@keyframes entrar { from { opacity: 0; transform: translate(-50%, -20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes sacudir { 0%, 100% { margin-left: 0; } 25% { margin-left: -6px; } 75% { margin-left: 6px; } }
+@media (max-width: 480px) { .aviso-caso { grid-template-columns: auto 1fr auto; } .aviso-caso .btn { grid-column: 1 / -1; justify-content: center; } }
+.panel-alarma { display: grid; grid-template-columns: auto 1fr; gap: .4rem .9rem; align-items: center; padding: 1rem 1.1rem; margin-bottom: 1rem;
+  background: #fff; border: 2px solid var(--color-primario); border-radius: 18px; }
+.panel-alarma--apagada { border-color: var(--color-borde); }
+.panel-alarma__icono { font-size: 1.8rem; grid-row: span 2; }
+.panel-alarma strong { display: block; }
+.panel-alarma span { color: var(--color-texto-suave); font-size: .92rem; }
+.panel-alarma .acciones-fila { grid-column: 2; }
+@media (prefers-reduced-motion: reduce) { .contador-casos, .aviso-caso, .aviso-caso--urgente { animation: none; } }
+@media (max-width: 480px) {
+  .aviso-caso .aviso-caso__cerrar { grid-row: 1; grid-column: 3; align-self: start; }
+  .aviso-caso .btn { grid-row: 2; }
+  .panel-alarma .acciones-fila .btn { flex: 1 1 auto; }
+}

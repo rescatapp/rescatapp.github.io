@@ -177,6 +177,11 @@ async function crearApiFirebase() {
       const s = await F.getDocs(F.query(col('solicitudes'), F.where('clinicaId', '==', clinicaId)));
       return s.docs.map(conId).sort(porFecha);
     },
+    // Escucha en tiempo real los casos que llegan a una clínica (para la alarma)
+    escucharSolicitudesRecibidas(clinicaId, cb) {
+      return F.onSnapshot(F.query(col('solicitudes'), F.where('clinicaId', '==', clinicaId)),
+        (s) => cb(s.docs.map(conId)), (e) => console.warn('Alarma de casos:', e.code));
+    },
     async obtenerSolicitud(id) {
       const s = await F.getDoc(F.doc(db, 'solicitudes', id));
       return s.exists() ? conId(s) : null;
@@ -287,6 +292,12 @@ function crearApiDemo() {
     async crearSolicitud(datos, usuario) { await espera(); const d = leer(); const s = { ...datos, id: id(), remitenteUid: usuario.uid, estado: 'enviada', respuesta: '', creadoEn: ahora(), actualizadoEn: ahora() }; d.solicitudes.unshift(s); guardar(d); return s.id; },
     async listarSolicitudesEnviadas(uid) { await espera(); return leer().solicitudes.filter(s => s.remitenteUid === uid).sort(porFecha); },
     async listarSolicitudesRecibidas(cid) { await espera(); return leer().solicitudes.filter(s => s.clinicaId === cid).sort(porFecha); },
+    escucharSolicitudesRecibidas(cid, cb) {
+      const leerYAvisar = () => { try { cb(leer().solicitudes.filter(s => s.clinicaId === cid)); } catch { /* nada */ } };
+      leerYAvisar();
+      const t = setInterval(leerYAvisar, 3000); addEventListener('storage', leerYAvisar);
+      return () => { clearInterval(t); removeEventListener('storage', leerYAvisar); };
+    },
     async obtenerSolicitud(sid) { await espera(); return leer().solicitudes.find(s => s.id === sid) || null; },
     async actualizarSolicitud(sid, datos) { await espera(); const d = leer(); Object.assign(d.solicitudes.find(s => s.id === sid), datos, { actualizadoEn: ahora() }); guardar(d); }
   };
