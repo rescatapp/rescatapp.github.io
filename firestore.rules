@@ -64,29 +64,44 @@ service cloud.firestore {
              && textoOpc('observaciones', 2000) && fotoOpc('foto')
              && d().get('archivado', false) is bool;
     }
+    // Cada miembro del equipo ve y edita solo los casos a su cargo (responsableUid).
+    // La administradora ve todos y puede reasignarlos.
+    function animalMio(id) {
+      return admin() || get(/databases/$(database)/documents/animales/$(id)).data.get('responsableUid', '') == request.auth.uid;
+    }
+    function mismoResponsable() {
+      return d().get('responsableUid', '') == resource.data.get('responsableUid', '');
+    }
     match /animales/{animalId} {
-      allow read: if aprobado();
-      allow create, update: if aprobado() && animalValido();
+      allow read: if aprobado() && (admin() || resource.data.responsableUid == request.auth.uid);
+      allow create: if aprobado() && animalValido() && d().responsableUid == request.auth.uid;
+      allow update: if aprobado() && animalValido()
+                    && (admin() || (resource.data.get('responsableUid', '') == request.auth.uid && mismoResponsable()));
       allow delete: if admin();
       match /historial/{registroId} {
-        allow read: if aprobado();
-        allow create: if aprobado()
+        allow read: if aprobado() && animalMio(animalId);
+        allow create: if aprobado() && animalMio(animalId)
                       && d().tipo in ['consulta', 'vacuna', 'desparasitacion', 'tratamiento', 'cirugia', 'esterilizacion']
                       && fecha(d().fecha) && texto(d().descripcion, 2000)
                       && textoOpc('veterinario', 120) && fecha(d().get('proximaFecha', ''));
         allow update: if false;
-        allow delete: if aprobado();
+        allow delete: if aprobado() && animalMio(animalId);
       }
     }
+    function adopcionValida() {
+      return d().estado in ['pendiente', 'aprobada', 'rechazada', 'completada']
+             && texto(d().animalNombre, 120)
+             && d().adoptante is map && texto(d().adoptante.nombre, 120)
+             && texto(d().adoptante.cedula, 13) && telefono(d().adoptante.telefono)
+             && texto(d().motivo, 2000)
+             && d().get('seguimientos', []) is list && d().get('seguimientos', []).size() <= 100;
+    }
     match /adopciones/{adopcionId} {
-      allow read: if aprobado();
-      allow create, update: if aprobado()
-                            && d().estado in ['pendiente', 'aprobada', 'rechazada', 'completada']
-                            && texto(d().animalNombre, 120)
-                            && d().adoptante is map && texto(d().adoptante.nombre, 120)
-                            && texto(d().adoptante.cedula, 13) && telefono(d().adoptante.telefono)
-                            && texto(d().motivo, 2000)
-                            && d().get('seguimientos', []) is list && d().get('seguimientos', []).size() <= 100;
+      allow read: if aprobado() && (admin() || resource.data.responsableUid == request.auth.uid);
+      allow create: if aprobado() && adopcionValida()
+                    && d().responsableUid == request.auth.uid && animalMio(d().animalId);
+      allow update: if aprobado() && adopcionValida()
+                    && (admin() || (resource.data.get('responsableUid', '') == request.auth.uid && mismoResponsable()));
       allow delete: if admin();
     }
     match /meta/{docId} {

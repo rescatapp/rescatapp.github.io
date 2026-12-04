@@ -349,6 +349,9 @@ const avisoDemo = () => MODO_DEMO ? `<p class="alerta alerta--advertencia aviso-
    ========================================================================== */
 // Sin cuenta solo se puede ingresar o registrarse; el directorio es solo para usuarios
 const RUTAS_PUBLICAS = ['ingresar', 'registro'];
+// Cada miembro del equipo ve solo sus casos; la administradora ve todos
+const alcance = () => esAdmin() ? null : usuario.uid;
+const verAnimal = async (id) => { const a = await api.obtenerAnimal(id); return a && (esAdmin() || a.responsableUid === usuario.uid) ? a : null; };
 const rutaInicial = () => !usuario ? 'ingresar' : esClinica() ? 'bandeja' : esEquipo() ? 'inicio' : 'buscar';
 
 async function enrutar() {
@@ -409,7 +412,7 @@ async function enrutar() {
    INICIO (DASHBOARD)
    ========================================================================== */
 async function vistaInicio(c) {
-  const [animales, adopciones] = await Promise.all([api.listarAnimales(), api.listarAdopciones()]);
+  const [animales, adopciones] = await Promise.all([api.listarAnimales(alcance()), api.listarAdopciones(alcance())]);
   const activos = animales.filter(a => !a.archivado);
   const cuenta = (e) => activos.filter(a => a.estado === e).length;
   const urgentes = activos.filter(a => a.urgencia === 'alta' && a.estado !== 'adoptado');
@@ -465,7 +468,7 @@ async function vistaInicio(c) {
    LISTADO DE RESCATES
    ========================================================================== */
 async function vistaRescates(c, params) {
-  const animales = await api.listarAnimales();
+  const animales = await api.listarAnimales(alcance());
   c.innerHTML = `${avisoDemo()}
   <div class="encabezado-vista"><div><h1>Rescates</h1><p>Todos los animales registrados.</p></div><a class="btn btn--primario" href="#/rescates/nuevo">+ Reportar rescate</a></div>
   <form class="filtros" role="search" aria-label="Filtrar rescates" data-sin-envio>
@@ -509,7 +512,7 @@ async function vistaRescates(c, params) {
    FORMULARIO DE ANIMAL (nuevo / editar)
    ========================================================================== */
 async function vistaFormAnimal(c, id) {
-  const a = id ? await api.obtenerAnimal(id) : null;
+  const a = id ? await verAnimal(id) : null;
   if (id && !a) { c.innerHTML = `<p class="alerta alerta--error">El animal no existe.</p>`; return; }
   const v = a || { especie: '', sexo: 'desconocido', urgencia: 'media', estado: 'rescatado', fechaRescate: hoyISO(), rescatista: { nombre: usuario.nombre } };
   const r = v.rescatista || {};
@@ -590,9 +593,10 @@ async function vistaFormAnimal(c, id) {
    FICHA DEL ANIMAL (datos, historial veterinario, adopciones)
    ========================================================================== */
 async function vistaFicha(c, id, tab) {
-  const a = await api.obtenerAnimal(id);
-  if (!a) { c.innerHTML = `<p class="alerta alerta--error">El animal no existe o fue eliminado. <a href="#/rescates">Volver</a></p>`; return; }
+  const a = await verAnimal(id);
+  if (!a) { c.innerHTML = `<p class="alerta alerta--error">Este caso no existe o no está a tu cargo. <a href="#/rescates">Volver a mis rescates</a></p>`; return; }
   const r = a.rescatista || {};
+  const equipo = esAdmin() ? (await api.listarUsuarios()).filter(u => u.tipo !== 'clinica' && u.tipo !== 'publico' && u.aprobado) : [];
   c.innerHTML = `
   <nav class="migas" aria-label="Ruta"><a href="#/rescates">Rescates</a> › ${esc(a.nombre)}</nav>
   <section class="ficha">
@@ -600,6 +604,9 @@ async function vistaFicha(c, id, tab) {
     <div>
       <div class="ficha__titulo"><h1>${esc(a.nombre)}</h1>${badge(a.urgencia, 'Urgencia ' + URGENCIAS[a.urgencia].toLowerCase())}${badgeEstado(a)}</div>
       <p style="color:var(--color-texto-suave)">${esc(a.codigo)} · ${esc(ESPECIES[a.especie])}${a.raza ? ' · ' + esc(a.raza) : ''} · registrado por ${esc(a.creadoPor)}</p>
+      ${esAdmin() ? `<div class="form-grupo" style="max-width:320px;margin-top:1rem"><label class="form-label" for="cambiar-responsable">👤 Responsable del caso</label>
+        <select class="form-control" id="cambiar-responsable"><option value="">Sin asignar</option>${equipo.map(u => `<option value="${u.uid}"${u.uid === a.responsableUid ? ' selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select>
+        <small class="form-ayuda">Solo esa persona (y tú) puede ver este caso.</small></div>` : ''}
       <div class="form-grupo" style="max-width:320px;margin-top:1rem"><label class="form-label" for="cambiar-estado">Cambiar estado</label>
         <select class="form-control" id="cambiar-estado"${a.archivado ? ' disabled' : ''}>${opciones(ESTADOS, a.estado)}</select></div>
       <div class="acciones-fila" style="margin-top:1rem">
@@ -617,6 +624,12 @@ async function vistaFicha(c, id, tab) {
   </div>
   <section id="panel-tab" role="tabpanel"></section>`;
 
+  const selResp = $('#cambiar-responsable');
+  if (selResp) selResp.onchange = async () => {
+    const u = equipo.find(x => x.uid === selResp.value);
+    try { await api.actualizarAnimal(a.id, { responsableUid: selResp.value, responsable: u ? u.nombre : '' }); avisar(u ? `Caso asignado a ${u.nombre}.` : 'Caso sin responsable (solo tú lo ves).'); }
+    catch (err) { avisar(mensajeError(err), 'error'); }
+  };
   $('#cambiar-estado').onchange = async (e) => {
     try { await api.actualizarAnimal(a.id, { estado: e.target.value }); avisar(`Estado actualizado: ${ESTADOS[e.target.value]}.`); vistaFicha(c, id, tab); }
     catch (err) { avisar(mensajeError(err), 'error'); }
@@ -659,7 +672,7 @@ async function vistaFicha(c, id, tab) {
       });
     } else {
       panel.innerHTML = cargando();
-      const ad = (await api.listarAdopciones()).filter(d => d.animalId === a.id);
+      const ad = (await api.listarAdopciones(alcance())).filter(d => d.animalId === a.id);
       panel.innerHTML = ad.length ? `<div class="pila">${ad.map(tarjetaAdopcion).join('')}</div>`
         : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">🏠</span>No hay solicitudes de adopción para ${esc(a.nombre)}.</div></div>`;
     }
@@ -713,7 +726,7 @@ const tarjetaAdopcion = (d) => `<a class="adopcion-tarjeta" href="#/adopcion/${d
   ${badge(d.estado, ADOPCION[d.estado])}</a>`;
 
 async function vistaAdopciones(c, params) {
-  const ad = await api.listarAdopciones();
+  const ad = await api.listarAdopciones(alcance());
   const filtro = params.get('estado') || '';
   c.innerHTML = `${avisoDemo()}
   <div class="encabezado-vista"><div><h1>Adopciones</h1><p>Solicitudes y seguimiento de cada adopción.</p></div><a class="btn btn--primario" href="#/adopciones/nueva">+ Nueva solicitud</a></div>
@@ -722,7 +735,7 @@ async function vistaAdopciones(c, params) {
 }
 
 async function vistaFormAdopcion(c, animalId) {
-  const disponibles = (await api.listarAnimales()).filter(a => !a.archivado && a.estado !== 'adoptado');
+  const disponibles = (await api.listarAnimales(alcance())).filter(a => !a.archivado && a.estado !== 'adoptado');
   c.innerHTML = `
   <nav class="migas" aria-label="Ruta"><a href="#/adopciones">Adopciones</a> › Nueva solicitud</nav>
   <div class="encabezado-vista"><div><h1>Nueva solicitud de adopción</h1><p>Registra los datos de la persona interesada.</p></div></div>
@@ -763,9 +776,9 @@ async function vistaFormAdopcion(c, animalId) {
 }
 
 async function vistaAdopcion(c, id) {
-  const d = (await api.listarAdopciones()).find(x => x.id === id);
+  const d = (await api.listarAdopciones(alcance())).find(x => x.id === id);
   if (!d) { c.innerHTML = `<p class="alerta alerta--error">La solicitud no existe. <a href="#/adopciones">Volver</a></p>`; return; }
-  const an = await api.obtenerAnimal(d.animalId);
+  const an = await verAnimal(d.animalId);
   const ad = d.adoptante;
   const dato = (k, v) => `<div><dt>${k}</dt><dd>${v ? esc(v) : '—'}</dd></div>`;
   c.innerHTML = `
@@ -880,7 +893,7 @@ function tarjetaClinica(cl, filtroEsp, animalId, urgente = false, presupuesto = 
 async function vistaBuscar(c, params) {
   const clinicas = await api.listarClinicas();
   const animalId = params.get('animal') || '';
-  const animal = animalId && esEquipo() ? await api.obtenerAnimal(animalId) : null;
+  const animal = animalId && esEquipo() ? await verAnimal(animalId) : null;
   const urg = params.get('urgencia') === '1';
   c.innerHTML = `${avisoDemo()}
   <section class="buscador-hero">
@@ -1024,7 +1037,7 @@ async function vistaEnviarCaso(c, params) {
   const cl = await api.obtenerClinica(params.get('clinica') || '');
   if (cl && cl.sinCuenta) { c.innerHTML = `<p class="alerta alerta--advertencia">${esc(cl.nombre)} todavía no recibe casos por la app. Escríbele por WhatsApp${cl.whatsapp ? `: <a href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">${esc(cl.whatsapp)}</a>` : ''} o <a href="#/buscar">elige otra veterinaria</a>.</p>`; return; }
   if (!cl || !cl.activa) { c.innerHTML = `<p class="alerta alerta--error">Elige primero una veterinaria disponible. <a href="#/buscar">Buscar veterinarias</a></p>`; return; }
-  const animales = esEquipo() ? (await api.listarAnimales()).filter(a => !a.archivado && a.estado !== 'adoptado') : [];
+  const animales = esEquipo() ? (await api.listarAnimales(alcance())).filter(a => !a.archivado && a.estado !== 'adoptado') : [];
   let animal = params.get('animal') ? animales.find(a => a.id === params.get('animal')) : null;
   let fotoActual = animal?.foto || '';
   const problema = params.get('problema') || '';

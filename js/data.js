@@ -97,13 +97,15 @@ async function crearApiFirebase() {
     async actualizarUsuario(uid, datos) { await F.updateDoc(F.doc(db, 'usuarios', uid), datos); },
 
     /* --- Animales --- */
-    async listarAnimales() {
-      const s = await F.getDocs(F.query(col('animales'), F.orderBy('creadoEn', 'desc')));
-      return s.docs.map(conId);
+    // uid: solo los casos de esa persona · null: todos (administrador)
+    async listarAnimales(uid = null) {
+      const q = uid ? F.query(col('animales'), F.where('responsableUid', '==', uid)) : F.query(col('animales'), F.orderBy('creadoEn', 'desc'));
+      const s = await F.getDocs(q);
+      return s.docs.map(conId).sort(porFecha);
     },
     async obtenerAnimal(id) {
-      const s = await F.getDoc(F.doc(db, 'animales', id));
-      return s.exists() ? conId(s) : null;
+      try { const s = await F.getDoc(F.doc(db, 'animales', id)); return s.exists() ? conId(s) : null; }
+      catch (e) { if (e.code === 'permission-denied') return null; throw e; }
     },
     async crearAnimal(datos, usuario) {
       const ref = F.doc(col('animales'));
@@ -112,7 +114,7 @@ async function crearApiFirebase() {
         const c = await tx.get(cRef);
         const n = (c.exists() ? c.data().animales || 0 : 0) + 1;
         tx.set(cRef, { animales: n }, { merge: true });
-        tx.set(ref, { ...datos, codigo: codigo(n), archivado: false, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() });
+        tx.set(ref, { ...datos, codigo: codigo(n), archivado: false, responsableUid: usuario.uid, responsable: usuario.nombre, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() });
       });
       return ref.id;
     },
@@ -129,12 +131,13 @@ async function crearApiFirebase() {
     async eliminarHistorial(animalId, id) { await F.deleteDoc(F.doc(db, 'animales', animalId, 'historial', id)); },
 
     /* --- Adopciones --- */
-    async listarAdopciones() {
-      const s = await F.getDocs(F.query(col('adopciones'), F.orderBy('creadoEn', 'desc')));
-      return s.docs.map(conId);
+    async listarAdopciones(uid = null) {
+      const q = uid ? F.query(col('adopciones'), F.where('responsableUid', '==', uid)) : F.query(col('adopciones'), F.orderBy('creadoEn', 'desc'));
+      const s = await F.getDocs(q);
+      return s.docs.map(conId).sort(porFecha);
     },
     async crearAdopcion(datos, usuario) {
-      const r = await F.addDoc(col('adopciones'), { ...datos, estado: 'pendiente', seguimientos: [], creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() });
+      const r = await F.addDoc(col('adopciones'), { ...datos, estado: 'pendiente', seguimientos: [], responsableUid: usuario.uid, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() });
       return r.id;
     },
     async actualizarAdopcion(id, datos) { await F.updateDoc(F.doc(db, 'adopciones', id), { ...datos, actualizadoEn: ahora() }); },
@@ -253,19 +256,19 @@ function crearApiDemo() {
     async listarUsuarios() { await espera(); return leer().usuarios.map(({ clave, ...u }) => normalizarPerfil(u)); },
     async actualizarUsuario(uid, datos) { await espera(); const d = leer(); Object.assign(d.usuarios.find(u => u.uid === uid), datos); guardar(d); },
 
-    async listarAnimales() { await espera(); return leer().animales; },
+    async listarAnimales(uid = null) { await espera(); return leer().animales.filter(a => !uid || a.responsableUid === uid); },
     async obtenerAnimal(aid) { await espera(); return leer().animales.find(a => a.id === aid) || null; },
     async crearAnimal(datos, usuario) {
       await espera(); const d = leer(); d.contador++;
-      const a = { ...datos, id: id(), codigo: codigo(d.contador), archivado: false, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() };
+      const a = { ...datos, id: id(), codigo: codigo(d.contador), archivado: false, responsableUid: usuario.uid, responsable: usuario.nombre, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() };
       d.animales.unshift(a); guardar(d); return a.id;
     },
     async actualizarAnimal(aid, datos) { await espera(); const d = leer(); Object.assign(d.animales.find(x => x.id === aid), datos, { actualizadoEn: ahora() }); guardar(d); },
     async listarHistorial(aid) { await espera(); return (leer().historial[aid] || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)); },
     async agregarHistorial(aid, datos, usuario) { await espera(); const d = leer(); (d.historial[aid] ||= []).push({ ...datos, id: id(), registradoPor: usuario.nombre, creadoEn: ahora() }); guardar(d); },
     async eliminarHistorial(aid, hid) { await espera(); const d = leer(); d.historial[aid] = (d.historial[aid] || []).filter(h => h.id !== hid); guardar(d); },
-    async listarAdopciones() { await espera(); return leer().adopciones; },
-    async crearAdopcion(datos, usuario) { await espera(); const d = leer(); const a = { ...datos, id: id(), estado: 'pendiente', seguimientos: [], creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() }; d.adopciones.unshift(a); guardar(d); return a.id; },
+    async listarAdopciones(uid = null) { await espera(); return leer().adopciones.filter(x => !uid || x.responsableUid === uid); },
+    async crearAdopcion(datos, usuario) { await espera(); const d = leer(); const a = { ...datos, id: id(), estado: 'pendiente', seguimientos: [], responsableUid: usuario.uid, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() }; d.adopciones.unshift(a); guardar(d); return a.id; },
     async actualizarAdopcion(did, datos) { await espera(); const d = leer(); Object.assign(d.adopciones.find(x => x.id === did), datos, { actualizadoEn: ahora() }); guardar(d); },
 
     async listarClinicas({ todas = false } = {}) { await espera(); return leer().clinicas.filter(c => todas || c.activa); },
