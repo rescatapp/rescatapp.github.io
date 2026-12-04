@@ -4,12 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Gestión de rescates, historial veterinario y adopciones de animales.">
-  <meta name="theme-color" content="#1f6f78">
+  <meta name="theme-color" content="#faf7f2">
+  <!-- Seguridad: solo se cargan archivos de esta página, de Firebase/Google y de Google Fonts -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.google.com https://www.recaptcha.net https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://www.gstatic.com https://www.google.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://www.recaptcha.net https://www.gstatic.com https://fonts.gstatic.com https://fonts.googleapis.com; frame-src https://www.google.com https://www.recaptcha.net https://rescatapp-dbe64.firebaseapp.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>RescatApp | Rescates y Adopciones</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="img/icono.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="img/icono-192.png">
+  <!-- Fuente redondeada y fácil de leer -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="css/style.css">
+  <script src="js/preferencias.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#vista">Saltar al contenido</a>
@@ -18,6 +26,11 @@
   <div id="raiz">
     <div class="cargando" role="status"><div class="giro" aria-hidden="true"></div>Cargando RescatApp…</div>
   </div>
+
+  <!-- Accesibilidad: agrandar la letra (se recuerda en este dispositivo) -->
+  <button type="button" class="boton-letra" id="boton-letra" aria-pressed="false" title="Agrandar o achicar la letra">
+    <span aria-hidden="true">Aa</span><span class="boton-letra__texto">Letra grande</span>
+  </button>
 
   <!-- Notificaciones para todos los usuarios (incluye lectores de pantalla) -->
   <div class="avisos" id="avisos" aria-live="polite" aria-atomic="false"></div>

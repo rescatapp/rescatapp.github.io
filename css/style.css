@@ -1275,7 +1275,292 @@ dialog.modal::backdrop { background: rgba(31, 41, 51, .55); }
   .estadistica__icono { font-size: 1.5rem; }
 }
 
+
+/* ==========================================================================
+   13. DIRECTORIO DE VETERINARIAS Y CASOS
+   ========================================================================== */
+/* Barra para visitantes sin cuenta */
+.barra-publica {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: linear-gradient(135deg, var(--color-primario), var(--color-primario-oscuro));
+  box-shadow: var(--sombra-md);
+}
+.barra-publica__fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  flex-wrap: wrap;
+  padding: var(--esp-3) var(--esp-6);
+}
+.principal--publica { padding-top: var(--esp-6); }
+.btn--contorno-claro { background: transparent; border-color: #fff; color: #fff; }
+.btn--contorno-claro:hover { background: rgba(255, 255, 255, .15); }
+
+/* Encabezado del buscador */
+.buscador-hero {
+  margin-bottom: var(--esp-6);
+  padding: var(--esp-6) var(--esp-8);
+  border-radius: var(--radio-lg);
+  background: linear-gradient(135deg, var(--color-primario-claro), var(--color-secundario-claro));
+}
+.buscador-hero h1 { font-size: var(--texto-2xl); }
+.buscador-hero p { color: var(--color-texto-suave); max-width: 62ch; }
+
+.filtros--buscador .form-grupo--busqueda { flex: 2 1 300px; }
+.casilla--urgente { color: var(--color-error); }
+
+/* Tarjetas de clínicas */
+.grilla-clinicas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--esp-6);
+}
+.clinica-tarjeta {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  padding: var(--esp-4) var(--esp-6);
+  background: var(--color-superficie);
+  border-radius: var(--radio-lg);
+  box-shadow: var(--sombra-md);
+  border-top: 5px solid var(--color-primario);
+}
+.clinica-tarjeta--24h { border-top-color: var(--color-error); }
+.clinica-tarjeta__cabecera { display: flex; align-items: center; gap: var(--esp-3); }
+.clinica-tarjeta__nombre { font-size: var(--texto-lg); margin: 0; }
+.clinica-tarjeta__nota { font-size: var(--texto-sm); color: var(--color-exito); font-weight: var(--peso-semibold); }
+.clinica-tarjeta__acciones { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: auto; }
+
+/* Etiquetas de especialidades */
+.chips { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+  padding: 2px var(--esp-3);
+  border-radius: var(--radio-pill);
+  background: var(--color-fondo);
+  border: 1px solid var(--color-borde);
+  font-size: var(--texto-xs);
+  font-weight: var(--peso-semibold);
+  color: var(--color-texto);
+}
+.chip--activo { background: var(--color-primario); border-color: var(--color-primario); color: #fff; }
+
+/* Lista de casillas (especialidades de la clínica) */
+.casillas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 0 var(--esp-4);
+}
+
+@media (max-width: 767px) {
+  .buscador-hero { padding: var(--esp-4); }
+  .buscador-hero h1 { font-size: var(--texto-xl); }
+  .barra-publica__fila { padding: var(--esp-2) var(--esp-4); }
+  .principal--publica { padding-bottom: var(--esp-8); }
+  .filtros--buscador .casilla { width: 100%; }
+  .filtros--buscador > .btn { width: 100%; }
+  .clinica-tarjeta { padding: var(--esp-4); }
+  .clinica-tarjeta__acciones .btn { flex: 1 1 auto; }
+}
+
 @media print {
   .lateral, .superior, .pestanas, .acciones-fila, .avisos { display: none !important; }
   .app { display: block; }
 }
+
+
+/* ==========================================================================
+   14. TEMA CÁLIDO Y AMIGABLE (versión 2)
+   Colores reconfortantes con contraste verificado (WCAG AA):
+   - Texto #24323a sobre crema #faf7f2 → 12.3:1
+   - Blanco sobre verde salvia #2a7166 → 5.8:1
+   - Bordes de campos #8c8275 sobre blanco → 3.8:1
+   ========================================================================== */
+:root {
+  --color-primario: #2a7166;          /* verde salvia: calma y cuidado */
+  --color-primario-oscuro: #1f5a50;
+  --color-primario-claro: #e4f3ef;
+  --color-secundario: #f4a261;        /* durazno: calidez */
+  --color-secundario-oscuro: #a2531a;
+  --color-secundario-claro: #fdeede;
+  --color-exito: #2e7a3a;
+  --color-exito-claro: #e7f4e8;
+  --color-error: #b93a2d;
+  --color-error-oscuro: #8f2a20;
+  --color-error-claro: #fdecea;
+  --color-advertencia: #9a5a00;
+  --color-advertencia-claro: #fff3df;
+  --color-texto: #24323a;
+  --color-texto-suave: #56656d;
+  --color-borde: #ece5da;
+  --color-borde-control: #8c8275;
+  --color-fondo: #faf7f2;
+  --color-superficie: #ffffff;
+
+  --fuente-base: "Nunito", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fuente-titulos: "Nunito", "Segoe UI", Roboto, Arial, sans-serif;
+
+  --radio-sm: 8px;
+  --radio-md: 12px;
+  --radio-lg: 20px;
+
+  --sombra-sm: 0 1px 2px rgba(60, 45, 30, .06), 0 2px 8px rgba(60, 45, 30, .05);
+  --sombra-md: 0 2px 4px rgba(60, 45, 30, .05), 0 8px 24px rgba(60, 45, 30, .08);
+  --sombra-lg: 0 12px 32px rgba(60, 45, 30, .14);
+  --anillo-foco: 0 0 0 3px rgba(42, 113, 102, .35);
+}
+
+/* Letra un poco más grande por defecto y opción "Aa" para agrandarla más */
+html { font-size: 106.25%; }               /* 17 px */
+html.texto-grande { font-size: 118.75%; }  /* 19 px */
+
+body {
+  background:
+    radial-gradient(1200px 500px at 100% -10%, #fdeede 0%, transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, #e4f3ef 0%, transparent 60%),
+    var(--color-fondo);
+  background-attachment: fixed;
+  letter-spacing: .005em;
+}
+
+h1, h2, h3 { font-weight: 800; letter-spacing: -.01em; color: var(--color-primario-oscuro); }
+
+/* Campos más visibles */
+.form-control { border: 1.5px solid var(--color-borde-control); border-radius: var(--radio-md); min-height: 48px; }
+.form-label { font-size: .95rem; }
+.btn { border-radius: 999px; font-weight: 700; min-height: 46px; }
+.btn--sm { min-height: 40px; }
+.btn--secundario { color: var(--color-texto); }
+.btn--secundario:hover:not(:disabled) { background-color: #ec8f45; color: var(--color-texto); }
+:focus-visible { outline: 3px solid var(--color-secundario-oscuro); outline-offset: 3px; }
+
+/* --- Barra lateral clara y tranquila --- */
+.lateral {
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  border-right: 1px solid var(--color-borde);
+  box-shadow: var(--sombra-sm);
+}
+.lateral .marca { color: var(--color-primario-oscuro); }
+.marca__logo { background: linear-gradient(135deg, #f8b77d, var(--color-secundario)); box-shadow: 0 4px 12px rgba(244, 162, 97, .45); }
+.menu__enlace { color: var(--color-texto); border-radius: 999px; padding-left: var(--esp-4); }
+.menu__enlace:hover { background: var(--color-primario-claro); }
+.menu__enlace[aria-current="page"] { background: var(--color-primario); color: #fff; box-shadow: 0 4px 12px rgba(42, 113, 102, .3); }
+.lateral__usuario { background: var(--color-primario-claro); color: var(--color-texto); }
+.lateral__usuario small { opacity: 1; color: var(--color-texto-suave); }
+
+/* --- Barras superiores (móvil y visitantes) --- */
+.barra-publica, .superior {
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-borde);
+  box-shadow: var(--sombra-sm);
+}
+.barra-publica .marca, .superior .marca { color: var(--color-primario-oscuro); }
+.btn--contorno-claro { border-color: var(--color-primario); color: var(--color-primario); }
+.btn--contorno-claro:hover { background: var(--color-primario-claro); }
+
+/* --- Tarjetas y paneles más suaves --- */
+.panel, .card, .estadistica, .filtros, .clinica-tarjeta, .adopcion-tarjeta, .tarjeta-acceso, .evento__tarjeta {
+  border: 1px solid var(--color-borde);
+}
+.estadistica { border-top-width: 5px; }
+.panel__encabezado { background: linear-gradient(180deg, #fffdf9, #fff); }
+.tabla th { background: var(--color-primario-claro); }
+.chip { background: #fff; border-color: var(--color-borde); }
+.chip--activo { background: var(--color-primario); border-color: var(--color-primario); color: #fff; }
+
+/* --- Encabezado del buscador con ilustración --- */
+.buscador-hero {
+  position: relative;
+  overflow: hidden;
+  padding-right: 220px;
+  background: linear-gradient(120deg, #e4f3ef 0%, #fdf3e7 55%, #fde4cf 100%);
+  border: 1px solid #f3e6d4;
+}
+.buscador-hero::after {
+  content: "";
+  position: absolute;
+  right: 28px;
+  top: 50%;
+  width: 170px;
+  height: 170px;
+  transform: translateY(-50%);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Ccircle cx='100' cy='100' r='96' fill='%23ffffff' opacity='.7'/%3E%3Cg fill='%23f4a261'%3E%3Cellipse cx='100' cy='122' rx='38' ry='32'/%3E%3Cellipse cx='58' cy='84' rx='16' ry='21'/%3E%3Cellipse cx='142' cy='84' rx='16' ry='21'/%3E%3Cellipse cx='80' cy='54' rx='15' ry='20'/%3E%3Cellipse cx='120' cy='54' rx='15' ry='20'/%3E%3C/g%3E%3Cpath d='M100 140c-12-9-21-16-21-25 0-6 5-10 10-10 5 0 9 3 11 6 2-3 6-6 11-6 5 0 10 4 10 10 0 9-9 16-21 25z' fill='%232a7166'/%3E%3C/svg%3E") no-repeat center / contain;
+  pointer-events: none;
+}
+
+/* --- Pantalla de ingreso cálida --- */
+.acceso__portada {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(150deg, #2a7166 0%, #3c8a7c 55%, #5a9e8a 100%);
+}
+.acceso__portada::before, .acceso__portada::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(253, 238, 222, .14);
+  pointer-events: none;
+}
+.acceso__portada::before { width: 420px; height: 420px; right: -140px; top: -120px; }
+.acceso__portada::after { width: 300px; height: 300px; left: -100px; bottom: -110px; }
+.acceso__portada > * { position: relative; }
+.acceso__portada .marca { color: #fff; }
+.acceso__formulario { background: transparent; }
+
+/* --- Pestañas inferiores del celular --- */
+.pestanas { border-top: 1px solid var(--color-borde); }
+.pestanas a[aria-current="page"] { color: var(--color-primario-oscuro); background: var(--color-primario-claro); border-top: 3px solid var(--color-primario); }
+
+/* --- Notificaciones --- */
+.toast { border-radius: var(--radio-md); }
+
+/* --- Botón de accesibilidad "Aa" (agrandar letra) --- */
+.boton-letra {
+  position: fixed;
+  right: var(--esp-4);
+  bottom: var(--esp-4);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: 48px;
+  padding: 0 var(--esp-4);
+  border: 1.5px solid var(--color-borde-control);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--color-texto);
+  font: inherit;
+  font-weight: 800;
+  box-shadow: var(--sombra-md);
+  cursor: pointer;
+}
+.boton-letra[aria-pressed="true"] { background: var(--color-primario); border-color: var(--color-primario); color: #fff; }
+.boton-letra span:first-child { font-size: 1.15em; }
+
+@media (max-width: 767px) {
+  .buscador-hero { padding-right: var(--esp-4); }
+  .buscador-hero::after { display: none; }
+  .barra-publica .acciones-fila { flex-wrap: nowrap; }
+  .barra-publica .acciones-fila .btn { flex: 0 0 auto; width: auto; padding: 0 .75rem; font-size: .85rem; }
+  .barra-publica__fila { flex-wrap: nowrap; }
+  .barra-publica .marca { font-size: 1rem; gap: .4rem; }
+  .barra-publica .marca__logo { width: 36px; height: 36px; font-size: 1.1rem; }
+  .boton-letra { bottom: 76px; right: var(--esp-3); min-height: 44px; padding: 0 var(--esp-3); }
+  .avisos { bottom: 132px; }
+  .boton-letra .boton-letra__texto { display: none; }
+}
+@media (min-width: 768px) {
+  .avisos { bottom: 80px; }
+}
+@media (max-width: 380px) {
+  .barra-publica .marca__nombre { display: none; }
+}
+@media print { .boton-letra { display: none !important; } }

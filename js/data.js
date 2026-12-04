@@ -2,17 +2,23 @@
    CAPA DE DATOS
    Expone la misma API para dos modos:
    - FIREBASE: Authentication + Cloud Firestore (datos reales en la nube).
-   - DEMO: localStorage (cuando config.js no tiene apiKey). Sirve para probar.
+   - DEMO: localStorage (si config.js no tiene apiKey o la dirección termina
+     en ?demo). Sirve para probar sin tocar los datos reales.
+
+   Tipos de usuario (campo "tipo" en usuarios/{uid}):
+   - equipo  → personal del refugio (admin / veterinario / voluntario). Necesita aprobación.
+   - clinica → veterinaria que recibe casos. Su perfil se publica cuando un admin lo activa.
+   - publico → rescatista independiente o dueño de mascota. Entra directo.
    ========================================================================== */
-import { firebaseConfig } from './config.js';
+import { firebaseConfig, APP_CHECK_KEY } from './config.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.3.0';
-export const MODO_DEMO = !firebaseConfig.apiKey;
+export const MODO_DEMO = !firebaseConfig.apiKey || new URLSearchParams(location.search).has('demo');
 
 const ahora = () => new Date().toISOString();
 const codigo = (n) => 'RSC-' + String(n).padStart(4, '0');
 
-/* Mensajes de error de Firebase Auth en español */
+/* Mensajes de error de Firebase en español */
 export function mensajeError(e) {
   const c = (e && e.code) || '';
   const m = {
@@ -31,6 +37,9 @@ export function mensajeError(e) {
   return m[c] || (e && e.message) || 'Ocurrió un error inesperado.';
 }
 
+/* Perfil completo a partir del documento del usuario (cuentas antiguas = equipo) */
+const normalizarPerfil = (p) => ({ tipo: 'equipo', ...p });
+
 /* ==========================================================================
    MODO FIREBASE
    ========================================================================== */
@@ -41,26 +50,41 @@ async function crearApiFirebase() {
     import(`${SDK}/firebase-firestore.js`)
   ]);
   const app = initializeApp(firebaseConfig);
+  // App Check: Firebase solo acepta solicitudes que vienen de esta página real
+  if (APP_CHECK_KEY) {
+    try {
+      const AC = await import(`${SDK}/firebase-app-check.js`);
+      AC.initializeAppCheck(app, { provider: new AC.ReCaptchaEnterpriseProvider(APP_CHECK_KEY), isTokenAutoRefreshEnabled: true });
+    } catch (e) { console.warn('No se pudo iniciar App Check', e); }
+  }
   const auth = A.getAuth(app);
   const db = F.initializeFirestore(app, { localCache: F.persistentLocalCache() }); // funciona sin internet
   const col = (n) => F.collection(db, n);
   const conId = (d) => ({ id: d.id, ...d.data() });
+  const porFecha = (a, b) => (b.creadoEn || '').localeCompare(a.creadoEn || '');
 
   return {
     /* --- Autenticación --- */
     alCambiarSesion(cb) {
-      return A.onAuthStateChanged(auth, async (u) => {
-        if (!u) return cb(null);
-        let perfil = { nombre: u.displayName || u.email, rol: 'voluntario', aprobado: false };
-        try { const s = await F.getDoc(F.doc(db, 'usuarios', u.uid)); if (s.exists()) perfil = { ...perfil, ...s.data() }; } catch { /* sin perfil */ }
-        cb({ uid: u.uid, email: u.email, ...perfil });
-      });
+      this._cb = cb;
+      return A.onAuthStateChanged(auth, (u) => this._emitir(u));
     },
+    async _emitir(u) {
+      if (!u) return this._cb(null);
+      let perfil = { nombre: u.displayName || u.email, rol: 'voluntario', aprobado: false };
+      try { const s = await F.getDoc(F.doc(db, 'usuarios', u.uid)); if (s.exists()) perfil = { ...perfil, ...s.data() }; } catch { /* sin perfil */ }
+      this._cb({ uid: u.uid, email: u.email, ...normalizarPerfil(perfil) });
+    },
+    async recargarSesion() { await this._emitir(auth.currentUser); },
     async ingresar(email, clave) { await A.signInWithEmailAndPassword(auth, email, clave); },
-    async registrar(nombre, email, clave, rol) {
+    async registrar({ nombre, email, clave, tipo, rol, telefono }) {
       const r = await A.createUserWithEmailAndPassword(auth, email, clave);
       await A.updateProfile(r.user, { displayName: nombre });
-      await F.setDoc(F.doc(db, 'usuarios', r.user.uid), { nombre, email: email.toLowerCase(), rol, aprobado: false, creadoEn: ahora() });
+      await F.setDoc(F.doc(db, 'usuarios', r.user.uid), {
+        nombre, email: email.toLowerCase(), telefono: telefono || '', tipo,
+        rol: tipo === 'equipo' ? rol : tipo, aprobado: false, creadoEn: ahora()
+      });
+      await this.recargarSesion();
     },
     async recuperarClave(email) { await A.sendPasswordResetEmail(auth, email); },
     async salir() { await A.signOut(auth); },
@@ -68,7 +92,7 @@ async function crearApiFirebase() {
     /* --- Equipo (solo administradores) --- */
     async listarUsuarios() {
       const s = await F.getDocs(F.query(col('usuarios'), F.orderBy('creadoEn', 'desc')));
-      return s.docs.map(d => ({ uid: d.id, ...d.data() }));
+      return s.docs.map(d => normalizarPerfil({ uid: d.id, ...d.data() }));
     },
     async actualizarUsuario(uid, datos) { await F.updateDoc(F.doc(db, 'usuarios', uid), datos); },
 
@@ -113,7 +137,44 @@ async function crearApiFirebase() {
       const r = await F.addDoc(col('adopciones'), { ...datos, estado: 'pendiente', seguimientos: [], creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() });
       return r.id;
     },
-    async actualizarAdopcion(id, datos) { await F.updateDoc(F.doc(db, 'adopciones', id), { ...datos, actualizadoEn: ahora() }); }
+    async actualizarAdopcion(id, datos) { await F.updateDoc(F.doc(db, 'adopciones', id), { ...datos, actualizadoEn: ahora() }); },
+
+    /* --- Clínicas veterinarias (directorio) --- */
+    async listarClinicas({ todas = false } = {}) {
+      const q = todas ? col('clinicas') : F.query(col('clinicas'), F.where('activa', '==', true));
+      const s = await F.getDocs(q);
+      return s.docs.map(conId);
+    },
+    async obtenerClinica(id) {
+      try { const s = await F.getDoc(F.doc(db, 'clinicas', id)); return s.exists() ? conId(s) : null; }
+      catch { return null; } // clínica inactiva vista por otra persona
+    },
+    async guardarClinica(uid, datos) {
+      const ref = F.doc(db, 'clinicas', uid);
+      const s = await F.getDoc(ref);
+      if (s.exists()) await F.updateDoc(ref, { ...datos, actualizadoEn: ahora() });
+      else await F.setDoc(ref, { ...datos, activa: false, plan: '', verificada: false, creadoEn: ahora(), actualizadoEn: ahora() });
+    },
+    async administrarClinica(id, datos) { await F.updateDoc(F.doc(db, 'clinicas', id), datos); },
+
+    /* --- Solicitudes de atención (casos enviados a clínicas) --- */
+    async crearSolicitud(datos, usuario) {
+      const r = await F.addDoc(col('solicitudes'), { ...datos, remitenteUid: usuario.uid, estado: 'enviada', respuesta: '', creadoEn: ahora(), actualizadoEn: ahora() });
+      return r.id;
+    },
+    async listarSolicitudesEnviadas(uid) {
+      const s = await F.getDocs(F.query(col('solicitudes'), F.where('remitenteUid', '==', uid)));
+      return s.docs.map(conId).sort(porFecha);
+    },
+    async listarSolicitudesRecibidas(clinicaId) {
+      const s = await F.getDocs(F.query(col('solicitudes'), F.where('clinicaId', '==', clinicaId)));
+      return s.docs.map(conId).sort(porFecha);
+    },
+    async obtenerSolicitud(id) {
+      const s = await F.getDoc(F.doc(db, 'solicitudes', id));
+      return s.exists() ? conId(s) : null;
+    },
+    async actualizarSolicitud(id, datos) { await F.updateDoc(F.doc(db, 'solicitudes', id), { ...datos, actualizadoEn: ahora() }); }
   };
 }
 
@@ -121,67 +182,71 @@ async function crearApiFirebase() {
    MODO DEMOSTRACIÓN (localStorage)
    ========================================================================== */
 function crearApiDemo() {
-  const KEY = 'rescatapp-demo-v1';
+  const KEY = 'rescatapp-demo-v3';
   const hoy = (d = 0) => { const x = new Date(); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
   const semilla = () => {
     const base = [
-      ['Rocky', 'perro', 'Mestizo', 'macho', '3 años', 'alta', 'tratamiento', 'Av. 9 de Octubre', -3, 'Atropellado, fractura en pata trasera izquierda.'],
-      ['Luna', 'gato', 'Doméstico', 'hembra', '1 año', 'media', 'adopcion', 'Parque Centenario', -12, 'Muy sociable, esterilizada.'],
-      ['Copo', 'otro', 'Conejo', 'macho', '8 meses', 'baja', 'adoptado', 'Barrio Las Peñas', -30, 'Abandonado en caja de cartón.'],
-      ['Toby', 'perro', 'Labrador', 'macho', '5 años', 'alta', 'rescatado', 'Malecón 2000', -1, 'Desnutrido y con sarna.'],
-      ['Mía', 'gato', 'Siamés', 'hembra', '2 años', 'media', 'tratamiento', 'Urdesa Central', -6, 'Infección ocular.'],
-      ['Canela', 'perro', 'Mestiza', 'hembra', '4 meses', 'baja', 'adopcion', 'Sauces 6', -20, 'Cachorra juguetona, vacunas al día.']
+      ['Rocky', 'perro', 'Mestizo', 'macho', '3 años', 'alta', 'tratamiento', 'Av. 25 de Junio', -3, 'Atropellado, fractura en pata trasera izquierda.'],
+      ['Luna', 'gato', 'Doméstico', 'hembra', '1 año', 'media', 'adopcion', 'Parque Juan Montalvo', -12, 'Muy sociable, esterilizada.'],
+      ['Toby', 'perro', 'Labrador', 'macho', '5 años', 'alta', 'rescatado', 'Puerto Bolívar', -1, 'Desnutrido, con sarna y caída de pelo.']
     ];
     const animales = base.map((b, i) => ({
       id: 'a' + (i + 1), codigo: codigo(i + 1), nombre: b[0], especie: b[1], raza: b[2], sexo: b[3], edad: b[4],
       urgencia: b[5], estado: b[6], lugar: b[7], fechaRescate: hoy(b[8]), observaciones: b[9], color: '',
-      rescatista: { nombre: ['María López', 'Carlos Vera', 'Ana Zambrano', 'Luis Mendoza', 'Rosa Pincay', 'Jorge Cedeño'][i], telefono: '0991234567', correo: '' },
-      foto: '', archivado: false, creadoPor: 'Demo', creadoEn: new Date(Date.now() - (6 - i) * 864e5).toISOString(), actualizadoEn: ahora()
+      rescatista: { nombre: 'María López', telefono: '0991234567', correo: '' },
+      foto: '', archivado: false, creadoPor: 'Demo', creadoEn: new Date(Date.now() - (3 - i) * 864e5).toISOString(), actualizadoEn: ahora()
     })).reverse();
+    const clin = (id, nombre, ciudad, zona, esp, u24, precio, lat, lng, desc, activa = true, verificada = false) => ({
+      id, nombre, ciudad, zona, direccion: zona + ', ' + ciudad, telefono: '0991234567', whatsapp: '0991234567',
+      horario: u24 ? 'Abierto las 24 horas' : 'Lun a Sáb, 08:00 – 19:00', urgencias24h: u24, especialidades: esp,
+      precioConsulta: precio, descuentoRescatados: desc, descripcion: 'Clínica ficticia: solo existe en el modo demostración.',
+      lat, lng, activa, verificada, plan: activa ? 'mensual' : '', creadoEn: ahora(), actualizadoEn: ahora()
+    });
     return {
-      usuarios: [], sesion: null, contador: 6, animales,
-      historial: {
-        a1: [
-          { id: 'h1', tipo: 'cirugia', fecha: hoy(-2), descripcion: 'Cirugía de fractura de fémur con placa.', veterinario: 'Dra. Paula Vélez', proximaFecha: hoy(12), registradoPor: 'Demo' },
-          { id: 'h2', tipo: 'consulta', fecha: hoy(-3), descripcion: 'Ingreso: radiografía, analgésicos.', veterinario: 'Dra. Paula Vélez', proximaFecha: '', registradoPor: 'Demo' }
-        ],
-        a2: [{ id: 'h3', tipo: 'vacuna', fecha: hoy(-8), descripcion: 'Triple felina.', veterinario: 'Dr. Andrés Mora', proximaFecha: hoy(20), registradoPor: 'Demo' }]
-      },
-      adopciones: [
-        { id: 'd1', animalId: 'a2', animalNombre: 'Luna', adoptante: { nombre: 'Gabriela Ruiz', cedula: '0912345678', telefono: '0987654321', correo: 'gaby@correo.com', direccion: 'Kennedy Norte' }, motivo: 'Vivo sola y quiero compañía.', vivienda: 'departamento', estado: 'pendiente', seguimientos: [], creadoPor: 'Demo', creadoEn: new Date(Date.now() - 2 * 864e5).toISOString(), actualizadoEn: ahora() },
-        { id: 'd2', animalId: 'a3', animalNombre: 'Copo', adoptante: { nombre: 'Pedro Alvarado', cedula: '0923456789', telefono: '0976543210', correo: '', direccion: 'Samborondón' }, motivo: 'Mis hijos quieren una mascota.', vivienda: 'casa con patio', estado: 'completada', seguimientos: [{ fecha: hoy(-5), nota: 'Visita: Copo está sano y adaptado.' }], creadoPor: 'Demo', creadoEn: new Date(Date.now() - 25 * 864e5).toISOString(), actualizadoEn: ahora() }
-      ]
+      usuarios: [], sesion: null, contador: 3, animales,
+      historial: { a1: [{ id: 'h1', tipo: 'cirugia', fecha: hoy(-2), descripcion: 'Cirugía de fractura de fémur con placa.', veterinario: 'Dra. Paula Vélez', proximaFecha: hoy(12), registradoPor: 'Demo' }] },
+      adopciones: [],
+      clinicas: [
+        clin('c1', 'Clínica de ejemplo 1 (demo)', 'Machala', 'Centro', ['trauma', 'gastroenterologia', 'respiratorio', 'general'], true, 25, -3.2581, -79.9554, '20% de descuento en consultas a animales rescatados', true, true),
+        clin('c2', 'Clínica de ejemplo 2 (demo)', 'Machala', 'Las Palmeras', ['dermatologico', 'oftalmologico', 'general'], false, 20, -3.2650, -79.9470, 'Primera consulta gratis para rescatados'),
+        clin('c3', 'Clínica de ejemplo 3 (demo)', 'Machala', 'Puerto Bolívar', ['trauma', 'urinario', 'respiratorio', 'gastroenterologia', 'general'], true, 35, -3.2650, -80.0040, '', true, true),
+        clin('c4', 'Clínica de ejemplo 4 (demo)', 'Pasaje', 'Centro', ['dermatologico', 'urinario', 'oftalmologico', 'general'], false, 15, -3.3260, -79.8070, '10% para rescatistas registrados')
+      ],
+      solicitudes: []
     };
   };
   const leer = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v) return v; } catch { /* nada */ } const s = semilla(); guardar(s); return s; };
-  const guardar = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { throw new Error('No hay espacio en el navegador para guardar más datos (modo demo).'); } };
+  const guardar = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { throw new Error('No hay espacio en el navegador para guardar más datos (modo demo).'); } };
   const err = (code) => { const e = new Error(code); e.code = code; return e; };
   const id = () => Math.random().toString(36).slice(2, 10);
   let oyente = null;
-  const avisar = () => { const d = leer(); oyente && oyente(d.sesion ? { ...d.sesion } : null); };
-  const espera = () => new Promise(r => setTimeout(r, 120));
+  const avisar = () => { const d = leer(); if (!oyente) return; if (!d.sesion) return oyente(null); const u = d.usuarios.find(x => x.uid === d.sesion.uid); const { clave, ...p } = u || d.sesion; oyente(normalizarPerfil({ ...p })); };
+  const espera = () => new Promise(r => setTimeout(r, 100));
+  const porFecha = (a, b) => (b.creadoEn || '').localeCompare(a.creadoEn || '');
 
   return {
     alCambiarSesion(cb) { oyente = cb; setTimeout(avisar, 0); return () => { oyente = null; }; },
+    async recargarSesion() { avisar(); },
     async ingresar(email, clave) {
       await espera(); const d = leer();
       if (!/^\S+@\S+\.\S+$/.test(email)) throw err('auth/invalid-email');
       const u = d.usuarios.find(x => x.email === email.toLowerCase());
       if (!u || u.clave !== clave) throw err('auth/invalid-credential');
-      d.sesion = { uid: u.uid, email: u.email, nombre: u.nombre, rol: u.rol, aprobado: u.aprobado }; guardar(d); avisar();
+      d.sesion = { uid: u.uid }; guardar(d); avisar();
     },
-    async registrar(nombre, email, clave, rol) {
+    async registrar({ nombre, email, clave, tipo, rol, telefono }) {
       await espera(); const d = leer(); email = email.toLowerCase();
       if (!/^\S+@\S+\.\S+$/.test(email)) throw err('auth/invalid-email');
       if (clave.length < 6) throw err('auth/weak-password');
       if (d.usuarios.some(x => x.email === email)) throw err('auth/email-already-in-use');
-      // En la demo el primer usuario es administrador y todos quedan aprobados
-      const u = { uid: id(), nombre, email, clave, rol: d.usuarios.length ? rol : 'admin', aprobado: true, creadoEn: ahora() }; d.usuarios.push(u);
-      d.sesion = { uid: u.uid, email, nombre, rol: u.rol, aprobado: true }; guardar(d); avisar();
+      // En la demo la primera cuenta del equipo es administradora y todo el equipo queda aprobado
+      const primero = tipo === 'equipo' && !d.usuarios.some(x => x.tipo === 'equipo');
+      const u = { uid: id(), nombre, email, clave, telefono: telefono || '', tipo, rol: tipo === 'equipo' ? (primero ? 'admin' : rol) : tipo, aprobado: tipo === 'equipo', creadoEn: ahora() };
+      d.usuarios.push(u); d.sesion = { uid: u.uid }; guardar(d); avisar();
     },
     async recuperarClave() { await espera(); },
     async salir() { const d = leer(); d.sesion = null; guardar(d); avisar(); },
-    async listarUsuarios() { await espera(); return leer().usuarios.map(({ clave, ...u }) => u); },
+    async listarUsuarios() { await espera(); return leer().usuarios.map(({ clave, ...u }) => normalizarPerfil(u)); },
     async actualizarUsuario(uid, datos) { await espera(); const d = leer(); Object.assign(d.usuarios.find(u => u.uid === uid), datos); guardar(d); },
 
     async listarAnimales() { await espera(); return leer().animales; },
@@ -191,31 +256,37 @@ function crearApiDemo() {
       const a = { ...datos, id: id(), codigo: codigo(d.contador), archivado: false, creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() };
       d.animales.unshift(a); guardar(d); return a.id;
     },
-    async actualizarAnimal(aid, datos) {
-      await espera(); const d = leer(); const a = d.animales.find(x => x.id === aid);
-      Object.assign(a, datos, { actualizadoEn: ahora() }); guardar(d);
-    },
+    async actualizarAnimal(aid, datos) { await espera(); const d = leer(); Object.assign(d.animales.find(x => x.id === aid), datos, { actualizadoEn: ahora() }); guardar(d); },
     async listarHistorial(aid) { await espera(); return (leer().historial[aid] || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha)); },
-    async agregarHistorial(aid, datos, usuario) {
-      await espera(); const d = leer(); (d.historial[aid] ||= []).push({ ...datos, id: id(), registradoPor: usuario.nombre, creadoEn: ahora() }); guardar(d);
-    },
+    async agregarHistorial(aid, datos, usuario) { await espera(); const d = leer(); (d.historial[aid] ||= []).push({ ...datos, id: id(), registradoPor: usuario.nombre, creadoEn: ahora() }); guardar(d); },
     async eliminarHistorial(aid, hid) { await espera(); const d = leer(); d.historial[aid] = (d.historial[aid] || []).filter(h => h.id !== hid); guardar(d); },
     async listarAdopciones() { await espera(); return leer().adopciones; },
-    async crearAdopcion(datos, usuario) {
-      await espera(); const d = leer(); const a = { ...datos, id: id(), estado: 'pendiente', seguimientos: [], creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() };
-      d.adopciones.unshift(a); guardar(d); return a.id;
+    async crearAdopcion(datos, usuario) { await espera(); const d = leer(); const a = { ...datos, id: id(), estado: 'pendiente', seguimientos: [], creadoPor: usuario.nombre, creadoEn: ahora(), actualizadoEn: ahora() }; d.adopciones.unshift(a); guardar(d); return a.id; },
+    async actualizarAdopcion(did, datos) { await espera(); const d = leer(); Object.assign(d.adopciones.find(x => x.id === did), datos, { actualizadoEn: ahora() }); guardar(d); },
+
+    async listarClinicas({ todas = false } = {}) { await espera(); return leer().clinicas.filter(c => todas || c.activa); },
+    async obtenerClinica(cid) { await espera(); return leer().clinicas.find(c => c.id === cid) || null; },
+    async guardarClinica(uid, datos) {
+      await espera(); const d = leer(); const c = d.clinicas.find(x => x.id === uid);
+      if (c) Object.assign(c, datos, { actualizadoEn: ahora() });
+      else d.clinicas.push({ ...datos, id: uid, activa: false, plan: '', verificada: false, creadoEn: ahora(), actualizadoEn: ahora() });
+      guardar(d);
     },
-    async actualizarAdopcion(did, datos) {
-      await espera(); const d = leer(); Object.assign(d.adopciones.find(x => x.id === did), datos, { actualizadoEn: ahora() }); guardar(d);
-    }
+    async administrarClinica(cid, datos) { await espera(); const d = leer(); Object.assign(d.clinicas.find(c => c.id === cid), datos); guardar(d); },
+
+    async crearSolicitud(datos, usuario) { await espera(); const d = leer(); const s = { ...datos, id: id(), remitenteUid: usuario.uid, estado: 'enviada', respuesta: '', creadoEn: ahora(), actualizadoEn: ahora() }; d.solicitudes.unshift(s); guardar(d); return s.id; },
+    async listarSolicitudesEnviadas(uid) { await espera(); return leer().solicitudes.filter(s => s.remitenteUid === uid).sort(porFecha); },
+    async listarSolicitudesRecibidas(cid) { await espera(); return leer().solicitudes.filter(s => s.clinicaId === cid).sort(porFecha); },
+    async obtenerSolicitud(sid) { await espera(); return leer().solicitudes.find(s => s.id === sid) || null; },
+    async actualizarSolicitud(sid, datos) { await espera(); const d = leer(); Object.assign(d.solicitudes.find(s => s.id === sid), datos, { actualizadoEn: ahora() }); guardar(d); }
   };
 }
 
 export const api = MODO_DEMO ? crearApiDemo() : await crearApiFirebase();
 
 /* ==========================================================================
-   FOTOS: se reducen en el dispositivo (máx. 640 px, JPEG) para guardarlas
-   dentro de Firestore sin necesitar Cloud Storage (plan gratuito).
+   FOTOS: se reducen en el dispositivo (JPEG) para guardarlas dentro de
+   Firestore sin necesitar Cloud Storage (plan gratuito).
    ========================================================================== */
 export function comprimirFoto(archivo, maximo = 640, calidad = 0.72) {
   return new Promise((resolve, reject) => {

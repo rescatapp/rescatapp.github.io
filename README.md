@@ -37,6 +37,25 @@ Mientras `js/config.js` no tenga datos, la app funciona en **modo demostración*
 
 ---
 
+
+## 🏥 Directorio de veterinarias (versión 2)
+
+- **Buscador público** (`#/buscar`): cualquier persona, sin cuenta, busca veterinarias por **problema** (dermatología, cardiología, gastrointestinal, respiratorio, etc.), **emergencias 24 h**, **presupuesto**, ciudad y **cercanía**.
+- **Enviar caso**: rescatistas, dueños o el equipo del refugio envían el caso a una clínica con síntomas, urgencia, foto y presupuesto. Si es un animal del refugio, se adjunta su **ficha médica con el historial veterinario**.
+- **Cuentas de clínica**: la veterinaria crea su cuenta como *"Veterinaria o clínica"*, completa su perfil en **Mi clínica** y recibe los casos en **Casos recibidos**, donde puede aceptarlos, rechazarlos o marcarlos como atendidos.
+- **Suscripciones**: la clínica aparece en el buscador solo cuando un administrador la **activa** en **Clínicas** (con su plan: prueba, mensual o anual).
+
+### Tipos de cuenta
+| Tipo | Qué puede hacer | ¿Necesita aprobación? |
+|---|---|---|
+| Rescatista o dueño | Buscar veterinarias, enviar casos y ver respuestas | No |
+| Veterinaria o clínica | Editar su perfil y responder casos | Su perfil se publica cuando un admin lo activa |
+| Equipo del refugio | Rescates, historial, adopciones y enviar casos | Sí (admin) |
+
+> Para probar sin tocar los datos reales, abre la app con `?demo` al final de la dirección, por ejemplo `https://rescatapp.github.io/?demo`.
+
+---
+
 ## 🚀 Cómo publicarla (gratis)
 
 ### 1. Crear el proyecto en Firebase

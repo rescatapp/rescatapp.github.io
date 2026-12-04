@@ -1,51 +1,167 @@
 rules_version = '2';
 
 // =====================================================================
-// Reglas de seguridad de RescatApp (Cloud Firestore)
-// - Solo usuarios con sesión iniciada Y aprobados por un administrador
-//   pueden ver o modificar los datos.
-// - Una persona nueva solo puede crear su propio perfil, sin aprobar.
-// - Solo los administradores aprueban usuarios y borran registros.
+// Reglas de seguridad de RescatApp (Cloud Firestore) – versión 3
+// Tipos de cuenta (usuarios/{uid}.tipo):
+//   equipo  → personal del refugio, necesita aprobación de un admin
+//   clinica → veterinaria; su perfil se publica cuando un admin lo activa
+//   publico → rescatista o dueño de mascota; entra directo
+// (Las cuentas antiguas sin "tipo" se consideran del equipo.)
+// Además de quién puede leer/escribir, se valida el formato y el tamaño
+// de cada campo para impedir datos basura o abusivos.
 // =====================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------- Ayudantes de sesión ----------
     function conSesion() { return request.auth != null; }
     function rutaPerfil() { return /databases/$(database)/documents/usuarios/$(request.auth.uid); }
+    function perfil() { return get(rutaPerfil()).data; }
     function aprobado() {
-      return conSesion() && exists(rutaPerfil()) && get(rutaPerfil()).data.aprobado == true;
+      return conSesion() && exists(rutaPerfil()) && perfil().aprobado == true
+             && perfil().get('tipo', 'equipo') == 'equipo';
     }
-    function admin() { return aprobado() && get(rutaPerfil()).data.rol == 'admin'; }
+    function admin() { return aprobado() && perfil().rol == 'admin'; }
+    function soloCambia(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
 
+    // ---------- Ayudantes de validación ----------
+    function d() { return request.resource.data; }
+    function texto(v, max) { return v is string && v.size() <= max; }
+    function textoOpc(campo, max) { return texto(d().get(campo, ''), max); }
+    function fotoOpc(campo) { return d().get(campo, '') is string && d().get(campo, '').size() <= 400000; }
+    function fecha(v) { return v is string && (v == '' || v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+    function telefono(v) { return v is string && v.size() <= 20; }
+
+    // ---------------- Usuarios ----------------
     match /usuarios/{uid} {
       allow read: if conSesion() && (request.auth.uid == uid || admin());
       allow create: if conSesion() && request.auth.uid == uid
-                    && request.resource.data.aprobado == false
-                    && request.resource.data.rol in ['voluntario', 'veterinario'];
-      allow update: if admin() && uid != request.auth.uid;
+                    && d().aprobado == false
+                    && texto(d().nombre, 120) && d().nombre.size() >= 2
+                    && texto(d().email, 120)
+                    && telefono(d().get('telefono', ''))
+                    && (
+                      (d().tipo == 'equipo' && d().rol in ['voluntario', 'veterinario'])
+                      || (d().tipo in ['clinica', 'publico'] && d().rol == d().tipo)
+                    );
+      allow update: if admin() && uid != request.auth.uid
+                    && soloCambia(['aprobado', 'rol', 'oculto'])
+                    && d().rol in ['admin', 'veterinario', 'voluntario', 'clinica', 'publico'];
       allow delete: if false;
     }
 
+    // ---------------- Gestión del refugio (solo equipo aprobado) ----------------
+    function animalValido() {
+      return texto(d().nombre, 120) && d().nombre.size() >= 1
+             && d().especie in ['perro', 'gato', 'otro']
+             && d().estado in ['rescatado', 'tratamiento', 'adopcion', 'adoptado']
+             && d().urgencia in ['alta', 'media', 'baja']
+             && textoOpc('lugar', 120) && fecha(d().get('fechaRescate', ''))
+             && textoOpc('raza', 120) && textoOpc('edad', 120) && textoOpc('color', 120)
+             && textoOpc('observaciones', 2000) && fotoOpc('foto')
+             && d().get('archivado', false) is bool;
+    }
     match /animales/{animalId} {
       allow read: if aprobado();
-      allow create, update: if aprobado()
-                            && request.resource.data.nombre is string
-                            && request.resource.data.estado in ['rescatado', 'tratamiento', 'adopcion', 'adoptado'];
+      allow create, update: if aprobado() && animalValido();
       allow delete: if admin();
-
       match /historial/{registroId} {
-        allow read, create: if aprobado();
-        allow update, delete: if aprobado();
+        allow read: if aprobado();
+        allow create: if aprobado()
+                      && d().tipo in ['consulta', 'vacuna', 'desparasitacion', 'tratamiento', 'cirugia', 'esterilizacion']
+                      && fecha(d().fecha) && texto(d().descripcion, 2000)
+                      && textoOpc('veterinario', 120) && fecha(d().get('proximaFecha', ''));
+        allow update: if false;
+        allow delete: if aprobado();
       }
     }
-
     match /adopciones/{adopcionId} {
-      allow read, create, update: if aprobado();
+      allow read: if aprobado();
+      allow create, update: if aprobado()
+                            && d().estado in ['pendiente', 'aprobada', 'rechazada', 'completada']
+                            && texto(d().animalNombre, 120)
+                            && d().adoptante is map && texto(d().adoptante.nombre, 120)
+                            && texto(d().adoptante.cedula, 13) && telefono(d().adoptante.telefono)
+                            && texto(d().motivo, 2000)
+                            && d().get('seguimientos', []) is list && d().get('seguimientos', []).size() <= 100;
+      allow delete: if admin();
+    }
+    match /meta/{docId} {
+      allow read, write: if aprobado();
+    }
+
+    // ---------------- Directorio de clínicas ----------------
+    function clinicaValida() {
+      return texto(d().nombre, 120) && d().nombre.size() >= 2
+             && textoOpc('descripcion', 2000) && texto(d().ciudad, 120) && textoOpc('zona', 120)
+             && texto(d().direccion, 120) && telefono(d().telefono) && telefono(d().get('whatsapp', ''))
+             && textoOpc('horario', 120) && textoOpc('descuentoRescatados', 120)
+             && d().get('urgencias24h', false) is bool
+             && d().especialidades is list && d().especialidades.size() >= 1 && d().especialidades.size() <= 10
+             && d().especialidades.hasOnly(['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'general'])
+             && (d().get('precioConsulta', null) == null || (d().precioConsulta is number && d().precioConsulta >= 0 && d().precioConsulta <= 1000))
+             && (d().get('lat', null) == null || d().lat is number)
+             && (d().get('lng', null) == null || d().lng is number);
+    }
+    // Cualquiera (incluso sin cuenta) ve las clínicas activas.
+    // Cada clínica edita su propio perfil, pero solo un admin la activa,
+    // le asigna plan o le pone el sello de "verificada".
+    match /clinicas/{clinicaId} {
+      allow read: if resource.data.activa == true
+                  || (conSesion() && request.auth.uid == clinicaId)
+                  || admin();
+      allow create: if conSesion() && request.auth.uid == clinicaId
+                    && perfil().get('tipo', '') == 'clinica'
+                    && d().activa == false && d().plan == ''
+                    && d().get('verificada', false) == false
+                    && clinicaValida();
+      allow update: if (conSesion() && request.auth.uid == clinicaId
+                        && d().activa == resource.data.activa
+                        && d().plan == resource.data.plan
+                        && d().get('verificada', false) == resource.data.get('verificada', false)
+                        && clinicaValida())
+                    || (admin() && soloCambia(['activa', 'plan', 'verificada'])
+                        && d().activa is bool && d().get('verificada', false) is bool
+                        && d().plan in ['', 'prueba', 'mensual', 'anual']);
       allow delete: if admin();
     }
 
-    match /meta/{docId} {
-      allow read, write: if aprobado();
+    // ---------------- Solicitudes de atención ----------------
+    // Solo quien envía el caso y la clínica que lo recibe pueden verlo.
+    match /solicitudes/{solicitudId} {
+      allow read: if conSesion() && (
+                    resource.data.remitenteUid == request.auth.uid
+                    || resource.data.clinicaId == request.auth.uid
+                    || admin());
+      allow create: if conSesion()
+                    && d().remitenteUid == request.auth.uid
+                    && d().estado == 'enviada' && d().respuesta == ''
+                    && get(/databases/$(database)/documents/clinicas/$(d().clinicaId)).data.activa == true
+                    && d().problema in ['trauma', 'dermatologico', 'gastroenterologia', 'respiratorio', 'oftalmologico', 'urinario', 'general']
+                    && d().urgencia in ['emergencia', 'pronto', 'normal']
+                    && d().mascota is map && texto(d().mascota.nombre, 120)
+                    && texto(d().sintomas, 2000) && d().sintomas.size() >= 10
+                    && textoOpc('antecedentes', 2000) && textoOpc('presupuesto', 10)
+                    && telefono(d().remitenteTelefono) && texto(d().remitenteNombre, 120)
+                    && fotoOpc('foto')
+                    && (d().get('ficha', null) == null || d().ficha is map);
+      allow update: if conSesion() && (
+                      (resource.data.clinicaId == request.auth.uid
+                         && soloCambia(['estado', 'respuesta', 'actualizadoEn'])
+                         && d().estado in ['aceptada', 'rechazada', 'atendida']
+                         && texto(d().respuesta, 2000))
+                      || (resource.data.remitenteUid == request.auth.uid
+                         && soloCambia(['estado', 'actualizadoEn'])
+                         && resource.data.estado == 'enviada'
+                         && d().estado == 'cancelada'));
+      allow delete: if false;
+    }
+
+    // Todo lo demás queda cerrado
+    match /{documento=**} {
+      allow read, write: if false;
     }
   }
 }

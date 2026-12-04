@@ -17,3 +17,13 @@ export const firebaseConfig = {
 
 /* Nombre del refugio u organización que usa la app */
 export const ORGANIZACION = "Rescates y Adopciones";
+
+/* ==========================================================================
+   APP CHECK (protección contra bots y abuso)
+   1. En Google Cloud Console → Seguridad → reCAPTCHA, crea una clave de tipo
+      "Sitio web" para el dominio rescatapp.github.io (sin casilla de verificación).
+   2. En Firebase → App Check → Apps → registra la app web con
+      "reCAPTCHA Enterprise" y pega esa misma clave.
+   3. Copia la clave aquí. Mientras esté vacía, App Check no se usa.
+   ========================================================================== */
+export const APP_CHECK_KEY = "";

@@ -1,6 +1,9 @@
 /* ==========================================================================
    RescatApp – Lógica de la interfaz
-   Rutas (hash): #/inicio, #/rescates, #/rescates/nuevo, #/animal/ID,
+   Rutas públicas: #/buscar, #/clinica/ID, #/ingresar, #/registro
+   Con cuenta: #/enviar, #/mis-casos, #/caso/ID, #/perfil
+   Clínica: #/bandeja, #/mi-clinica   ·   Admin: #/equipo, #/clinicas
+   Equipo del refugio: #/inicio, #/rescates, #/rescates/nuevo, #/animal/ID,
    #/animal/ID/editar, #/adopciones, #/adopciones/nueva, #/adopcion/ID,
    #/equipo, #/perfil
    ========================================================================== */
@@ -92,9 +95,11 @@ function campo(id, etiqueta, control, { requerido = false, completo = false, ayu
     ${control}${ayuda ? `<small class="form-ayuda" id="${id}-ayuda">${ayuda}</small>` : ''}
     <span class="form-error" id="${id}-error" aria-live="polite"></span></div>`;
 }
-const entrada = (id, tipo = 'text', valor = '', extra = '') => `<input class="form-control" type="${tipo}" id="${id}" name="${id}" value="${esc(valor)}" aria-describedby="${id}-error" ${extra}>`;
+// Límite de caracteres por defecto (coincide con las reglas de Firestore)
+const LIMITE = { text: 120, email: 120, tel: 20, search: 120 };
+const entrada = (id, tipo = 'text', valor = '', extra = '') => `<input class="form-control" type="${tipo}" id="${id}" name="${id}" value="${esc(valor)}" aria-describedby="${id}-error" ${LIMITE[tipo] && !extra.includes('maxlength') ? `maxlength="${LIMITE[tipo]}"` : ''} ${extra}>`;
 const selector = (id, obj, valor, vacio = '') => `<select class="form-control" id="${id}" name="${id}" aria-describedby="${id}-error">${vacio ? `<option value="">${vacio}</option>` : ''}${opciones(obj, valor)}</select>`;
-const area = (id, valor = '', ph = '') => `<textarea class="form-control" id="${id}" name="${id}" placeholder="${esc(ph)}" aria-describedby="${id}-error">${esc(valor)}</textarea>`;
+const area = (id, valor = '', ph = '') => `<textarea class="form-control" id="${id}" name="${id}" placeholder="${esc(ph)}" aria-describedby="${id}-error" maxlength="2000">${esc(valor)}</textarea>`;
 
 function ocupado(boton, si, texto = 'Guardando…') {
   if (si) { boton.dataset.t = boton.textContent; boton.textContent = texto; boton.disabled = true; }
@@ -102,30 +107,66 @@ function ocupado(boton, si, texto = 'Guardando…') {
 }
 
 /* ==========================================================================
+   DIRECTORIO DE VETERINARIAS – catálogos
+   ========================================================================== */
+const ESPECIALIDADES = {
+  trauma: ['🩹', 'Trauma (lesión por trauma, choque, atropello, golpe, caída)'],
+  dermatologico: ['🧴', 'Dermatológico (piel afectada, zonas sin pelo)'],
+  gastroenterologia: ['🍽️', 'Gastroenterología (diarreas y vómitos, no defeca)'],
+  respiratorio: ['🫁', 'Respiratorio (respiración anormal)'],
+  oftalmologico: ['👁️', 'Oftalmológico (ojos afectados)'],
+  urinario: ['💧', 'Tracto urinario y reproductivo (orina de color diferente, no orina, secreciones de color diferente, bultos anormales)'],
+  general: ['🩺', 'Otro problema o chequeo general']
+};
+const URGENCIA_CASO = { emergencia: '🚨 Emergencia: necesita atención ya', pronto: '⏰ Pronto: hoy o mañana', normal: '📅 Puede esperar unos días' };
+const BADGE_URGENCIA = { emergencia: 'alta', pronto: 'media', normal: 'baja' };
+const PRESUPUESTOS = { 15: 'Consulta hasta $15', 25: 'Consulta hasta $25', 40: 'Consulta hasta $40' };
+const SOLICITUD = { enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'No disponible', atendida: 'Atendida', cancelada: 'Cancelada' };
+const BADGE_SOLICITUD = { enviada: 'pendiente', aceptada: 'aprobada', rechazada: 'rechazada', atendida: 'completada', cancelada: 'archivado' };
+const TIPOS_CUENTA = { publico: 'Rescatista o dueño de mascota', clinica: 'Veterinaria o clínica', equipo: 'Equipo del refugio' };
+const PLANES = { '': 'Sin plan', prueba: 'Prueba gratis', mensual: 'Mensual', anual: 'Anual' };
+
+const espTexto = (k) => (ESPECIALIDADES[k] || ['', k])[1];
+const espChip = (k, resaltar = false) => `<span class="chip${resaltar ? ' chip--activo' : ''}"><span aria-hidden="true">${(ESPECIALIDADES[k] || ['🩺'])[0]}</span> ${esc(espTexto(k).split(' (')[0])}</span>`;
+const numeroWa = (t) => String(t || '').replace(/\D/g, '').replace(/^0/, '593');
+const enlaceWa = (t, texto = '') => `https://wa.me/${numeroWa(t)}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
+const dinero = (n) => (n || n === 0) && n !== '' ? '$' + Number(n).toFixed(0) : '—';
+function distanciaKm(a, b) {
+  const R = 6371, r = (x) => x * Math.PI / 180;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+let miUbicacion = null;   // { lat, lng } si la persona la compartió
+
+/* ==========================================================================
    PANTALLA DE INGRESO / REGISTRO
    ========================================================================== */
-function vistaAcceso(modo = 'ingresar') {
+function vistaAcceso(modo = 'ingresar', mensaje = '') {
   const registro = modo === 'registro';
   $('#raiz').innerHTML = `
   <main class="acceso" id="vista">
     <section class="acceso__portada">
-      <div class="marca"><span class="marca__logo" aria-hidden="true">🐾</span> RescatApp</div>
-      <h1>Cada rescate, en un solo lugar.</h1>
-      <p>Registra animales rescatados, lleva su historial veterinario y gestiona adopciones desde el celular o la computadora.</p>
-      <ul class="acceso__lista"><li>Fichas con foto de cada animal</li><li>Vacunas, consultas y tratamientos</li><li>Solicitudes y seguimiento de adopciones</li></ul>
-      <div class="acceso__emojis" aria-hidden="true">🐕🐈🐇</div>
+      <a class="marca" href="#/buscar"><span class="marca__logo" aria-hidden="true">🐾</span> RescatApp</a>
+      <h1>Cada rescate, en buenas manos.</h1>
+      <p>Encuentra la veterinaria adecuada para cada caso, envía su ficha médica y lleva el control de rescates y adopciones.</p>
+      <ul class="acceso__lista"><li>Veterinarias filtradas por problema, urgencia y presupuesto</li><li>Ficha médica del animal enviada a la clínica</li><li>Historial veterinario y adopciones del refugio</li></ul>
+      <a class="btn btn--secundario" href="#/buscar" style="align-self:flex-start">🔎 Buscar veterinaria sin cuenta</a>
     </section>
     <section class="acceso__formulario">
       <div class="tarjeta-acceso">
-        ${MODO_DEMO ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">Modo demostración: los datos se guardan solo en este navegador.${registro ? '' : ' Crea una cuenta para probar.'}</p>` : ''}
+        ${MODO_DEMO ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">Modo demostración: los datos se guardan solo en este navegador.</p>` : ''}
+        ${mensaje ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">${esc(mensaje)}</p>` : ''}
         <h2>${registro ? 'Crear cuenta' : 'Iniciar sesión'}</h2>
-        <p>${registro ? 'Únete al equipo de ' + esc(ORGANIZACION) + '.' : 'Ingresa con tu correo y contraseña.'}</p>
+        <p>${registro ? 'Es gratis y toma un minuto.' : 'Ingresa con tu correo y contraseña.'}</p>
         <form novalidate>
+          ${registro ? campo('tipo', '¿Quién eres?', selector('tipo', TIPOS_CUENTA, 'publico'), { requerido: true }) : ''}
           ${registro ? campo('nombre', 'Nombre completo', entrada('nombre', 'text', '', 'autocomplete="name"'), { requerido: true }) : ''}
+          ${registro ? `<div id="grupo-rol">${campo('rol', 'Mi función en el refugio', selector('rol', { voluntario: 'Voluntario / rescatista', veterinario: 'Veterinario(a)' }, 'voluntario'), { ayuda: 'Las cuentas del equipo deben ser aprobadas por un administrador.' })}</div>` : ''}
+          ${registro ? campo('telefono', 'Celular / WhatsApp', entrada('telefono', 'tel', '', 'autocomplete="tel" inputmode="tel" placeholder="0991234567"'), { requerido: true }) : ''}
           ${campo('correo', 'Correo electrónico', entrada('correo', 'email', '', 'autocomplete="email" inputmode="email"'), { requerido: true })}
           ${campo('clave', 'Contraseña', `<div class="clave">${entrada('clave', 'password', '', `autocomplete="${registro ? 'new-password' : 'current-password'}"`)}
               <button type="button" class="enlace-boton" data-ver aria-pressed="false">Mostrar</button></div>`, { requerido: true, ayuda: registro ? 'Mínimo 6 caracteres.' : '' })}
-          ${registro ? campo('rol', 'Soy', selector('rol', { voluntario: 'Voluntario / rescatista', veterinario: 'Veterinario(a)' }, 'voluntario')) : ''}
           <button type="submit" class="btn btn--primario btn--bloque btn--lg">${registro ? 'Crear cuenta' : 'Ingresar'}</button>
         </form>
         <div class="enlaces">
@@ -137,8 +178,12 @@ function vistaAcceso(modo = 'ingresar') {
     </section>
   </main>`;
   const form = $('.tarjeta-acceso form');
-  $$('[data-ir]').forEach(b => b.onclick = () => vistaAcceso(b.dataset.ir));
+  $$('[data-ir]').forEach(b => b.onclick = () => vistaAcceso(b.dataset.ir, mensaje));
   $('[data-ver]').onclick = (e) => { const c = $('#clave'); const ver = c.type === 'password'; c.type = ver ? 'text' : 'password'; e.target.textContent = ver ? 'Ocultar' : 'Mostrar'; e.target.setAttribute('aria-pressed', ver); };
+  if (registro) {
+    const mostrarRol = () => $('#grupo-rol').classList.toggle('oculto', form.tipo.value !== 'equipo');
+    form.tipo.addEventListener('change', mostrarRol); mostrarRol();
+  }
   const rec = $('[data-recuperar]');
   if (rec) rec.onclick = async () => {
     const correo = $('#correo').value.trim();
@@ -148,11 +193,11 @@ function vistaAcceso(modo = 'ingresar') {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const reglas = { correo: (v) => !v ? 'Escribe tu correo.' : correoOpcional(v), clave: (v) => !v ? 'Escribe tu contraseña.' : registro && v.length < 6 ? 'Debe tener al menos 6 caracteres.' : '' };
-    if (registro) reglas.nombre = (v) => v.length < 3 ? 'Escribe tu nombre completo.' : '';
+    if (registro) { reglas.nombre = (v) => v.length < 3 ? 'Escribe tu nombre completo (o el de la clínica).' : ''; reglas.telefono = telefono(true); }
     if (!validar(form, reglas)) return;
     const btn = $('[type=submit]', form); ocupado(btn, true, registro ? 'Creando cuenta…' : 'Ingresando…');
     try {
-      if (registro) await api.registrar(form.nombre.value.trim(), form.correo.value.trim(), form.clave.value, form.rol.value);
+      if (registro) await api.registrar({ nombre: form.nombre.value.trim(), email: form.correo.value.trim(), clave: form.clave.value, tipo: form.tipo.value, rol: form.rol.value, telefono: form.telefono.value.trim() });
       else await api.ingresar(form.correo.value.trim(), form.clave.value);
     } catch (err) { ocupado(btn, false); avisar(mensajeError(err), 'error'); $('#clave').focus(); }
   };
@@ -162,42 +207,71 @@ function vistaAcceso(modo = 'ingresar') {
 function vistaPendiente() {
   $('#raiz').innerHTML = `<main class="acceso__formulario" id="vista" style="min-height:100vh"><div class="tarjeta-acceso" style="text-align:center">
     <div style="font-size:3rem" aria-hidden="true">⏳</div><h2>Tu cuenta espera aprobación</h2>
-    <p>Hola ${esc(usuario.nombre)}. Un administrador de ${esc(ORGANIZACION)} debe aprobar tu cuenta antes de que puedas ver los casos. Vuelve a intentarlo más tarde.</p>
-    <div class="acciones-fila" style="justify-content:center"><button class="btn btn--primario" data-recargar>Volver a comprobar</button><button class="btn btn--contorno" data-salir>Cerrar sesión</button></div></div></main>`;
-  $('[data-recargar]').onclick = () => location.reload();
+    <p>Hola ${esc(usuario.nombre)}. Un administrador de ${esc(ORGANIZACION)} debe aprobar tu cuenta del equipo antes de que puedas ver los casos del refugio.</p>
+    <div class="acciones-fila" style="justify-content:center"><button class="btn btn--primario" data-recargar>Volver a comprobar</button><a class="btn btn--contorno" href="#/buscar" data-buscar>Buscar veterinaria</a><button class="btn btn--contorno" data-salir>Cerrar sesión</button></div></div></main>`;
+  $('[data-recargar]').onclick = () => api.recargarSesion();
   $('[data-salir]').onclick = () => api.salir();
+  $('[data-buscar]').onclick = (e) => { e.preventDefault(); dibujarPublico(); location.hash = '#/buscar'; enrutar(); };
 }
 
 /* ==========================================================================
    ESTRUCTURA PRINCIPAL (menú lateral, barra superior, pestañas)
    ========================================================================== */
-const MENU = [
-  ['inicio', '📊', 'Inicio'], ['rescates', '🐾', 'Rescates'], ['adopciones', '🏠', 'Adopciones'],
-  ['equipo', '👥', 'Equipo', 'admin'], ['perfil', '👤', 'Mi perfil']
-];
+const esEquipo = () => usuario && usuario.tipo === 'equipo' && usuario.aprobado;
+const esAdmin = () => esEquipo() && usuario.rol === 'admin';
+const esClinica = () => usuario && usuario.tipo === 'clinica';
+
+function menuDelUsuario() {
+  if (esClinica()) return {
+    lateral: [['bandeja', '📥', 'Casos recibidos'], ['mi-clinica', '🏥', 'Mi clínica'], ['buscar', '🔎', 'Directorio'], ['perfil', '👤', 'Mi perfil']],
+    pestanas: [['bandeja', '📥', 'Casos'], ['mi-clinica', '🏥', 'Mi clínica'], ['buscar', '🔎', 'Directorio'], ['perfil', '👤', 'Perfil']],
+    boton: ['#/mi-clinica', '✏️ Editar mi clínica']
+  };
+  if (esEquipo()) return {
+    lateral: [['inicio', '📊', 'Inicio'], ['rescates', '🐾', 'Rescates'], ['adopciones', '🏠', 'Adopciones'], ['buscar', '🔎', 'Veterinarias'], ['mis-casos', '📤', 'Casos enviados'],
+      ...(esAdmin() ? [['equipo', '👥', 'Equipo'], ['clinicas', '🏥', 'Clínicas']] : []), ['perfil', '👤', 'Mi perfil']],
+    pestanas: [['inicio', '📊', 'Inicio'], ['rescates', '🐾', 'Rescates'], ['buscar', '🔎', 'Veterinarias'], ['adopciones', '🏠', 'Adopciones']],
+    boton: ['#/rescates/nuevo', '+ Reportar rescate']
+  };
+  return {
+    lateral: [['buscar', '🔎', 'Buscar veterinaria'], ['mis-casos', '📤', 'Mis casos'], ['perfil', '👤', 'Mi perfil']],
+    pestanas: [['buscar', '🔎', 'Buscar'], ['mis-casos', '📤', 'Mis casos'], ['perfil', '👤', 'Perfil']],
+    boton: ['#/buscar?urgencia=1', '🚨 Tengo una emergencia']
+  };
+}
 
 function dibujarEstructura() {
-  const items = MENU.filter(m => !m[3] || usuario.rol === m[3]);
+  const m = menuDelUsuario();
+  const subtitulo = esClinica() ? 'Veterinaria' : esEquipo() ? (ROLES[usuario.rol] || usuario.rol) : 'Rescatista / dueño';
   $('#raiz').innerHTML = `
   <div class="app">
     <aside class="lateral" aria-label="Menú principal">
-      <a class="marca" href="#/inicio"><span class="marca__logo" aria-hidden="true">🐾</span><span>RescatApp<br><small style="font-family:var(--fuente-base);font-weight:400;font-size:.75rem;opacity:.85">${esc(ORGANIZACION)}</small></span></a>
-      <nav aria-label="Secciones"><ul class="menu">${items.map(m => `<li><a class="menu__enlace" href="#/${m[0]}" data-sec="${m[0]}"><span class="menu__icono" aria-hidden="true">${m[1]}</span>${m[2]}</a></li>`).join('')}</ul></nav>
-      <a class="btn btn--secundario btn--bloque" href="#/rescates/nuevo">+ Reportar rescate</a>
-      <a class="lateral__usuario" href="#/perfil"><span class="avatar" aria-hidden="true">${esc(iniciales(usuario.nombre))}</span><span>${esc(usuario.nombre)}<small>${esc(ROLES[usuario.rol] || usuario.rol)}</small></span></a>
+      <a class="marca" href="#/${m.lateral[0][0]}"><span class="marca__logo" aria-hidden="true">🐾</span><span>RescatApp<br><small style="font-family:var(--fuente-base);font-weight:400;font-size:.75rem;opacity:.85">${esc(ORGANIZACION)}</small></span></a>
+      <nav aria-label="Secciones"><ul class="menu">${m.lateral.map(i => `<li><a class="menu__enlace" href="#/${i[0]}" data-sec="${i[0]}"><span class="menu__icono" aria-hidden="true">${i[1]}</span>${i[2]}</a></li>`).join('')}</ul></nav>
+      <a class="btn btn--secundario btn--bloque" href="${m.boton[0]}">${m.boton[1]}</a>
+      <a class="lateral__usuario" href="#/perfil"><span class="avatar" aria-hidden="true">${esc(iniciales(usuario.nombre))}</span><span>${esc(usuario.nombre)}<small>${esc(subtitulo)}</small></span></a>
     </aside>
     <header class="superior">
-      <a class="marca" href="#/inicio"><span class="marca__logo" aria-hidden="true">🐾</span>RescatApp</a>
+      <a class="marca" href="#/${m.lateral[0][0]}"><span class="marca__logo" aria-hidden="true">🐾</span>RescatApp</a>
       <a class="avatar" href="#/perfil" aria-label="Mi perfil">${esc(iniciales(usuario.nombre))}</a>
     </header>
     <main class="principal" id="vista" tabindex="-1"><div class="contenido" id="contenido"></div></main>
-    <nav class="pestanas" aria-label="Secciones">
-      <a href="#/inicio" data-sec="inicio"><span aria-hidden="true">📊</span>Inicio</a>
-      <a href="#/rescates" data-sec="rescates"><span aria-hidden="true">🐾</span>Rescates</a>
-      <a href="#/rescates/nuevo" data-sec="nuevo"><span aria-hidden="true">➕</span>Reportar</a>
-      <a href="#/adopciones" data-sec="adopciones"><span aria-hidden="true">🏠</span>Adopciones</a>
+    <nav class="pestanas" aria-label="Secciones" style="grid-template-columns:repeat(${m.pestanas.length},1fr)">
+      ${m.pestanas.map(i => `<a href="#/${i[0]}" data-sec="${i[0]}"><span aria-hidden="true">${i[1]}</span>${i[2]}</a>`).join('')}
     </nav>
   </div>`;
+}
+
+/* Estructura para visitantes sin cuenta (buscador público) */
+function dibujarPublico() {
+  $('#raiz').innerHTML = `
+  <header class="barra-publica">
+    <div class="contenido barra-publica__fila">
+      <a class="marca" href="#/buscar" aria-label="RescatApp, inicio"><span class="marca__logo" aria-hidden="true">🐾</span><span class="marca__nombre">RescatApp</span></a>
+      <div class="acciones-fila"><a class="btn btn--contorno-claro btn--sm" href="#/ingresar">Ingresar</a><a class="btn btn--secundario btn--sm" href="#/registro">Crear cuenta</a></div>
+    </div>
+  </header>
+  <main class="principal principal--publica" id="vista" tabindex="-1"><div class="contenido" id="contenido"></div></main>`;
 }
 
 function marcarMenu(sec) {
@@ -205,32 +279,58 @@ function marcarMenu(sec) {
 }
 
 const cargando = () => `<div class="cargando" role="status"><div class="giro" aria-hidden="true"></div>Cargando…</div>`;
-const avisoDemo = () => MODO_DEMO ? `<p class="alerta alerta--advertencia aviso-demo">🧪 Modo demostración: los datos se guardan solo en este navegador. Configura Firebase en <code>js/config.js</code> para usar la nube.</p>` : '';
+const avisoDemo = () => MODO_DEMO ? `<p class="alerta alerta--advertencia aviso-demo">🧪 Modo demostración: los datos se guardan solo en este navegador.</p>` : '';
 
 /* ==========================================================================
    ENRUTADOR
    ========================================================================== */
+const RUTAS_PUBLICAS = ['buscar', 'clinica', 'ingresar', 'registro'];
+const rutaInicial = () => !usuario ? 'buscar' : esClinica() ? 'bandeja' : esEquipo() ? 'inicio' : 'buscar';
+
 async function enrutar() {
-  if (!usuario || !usuario.aprobado) return;
-  const [ruta, qs] = (location.hash.slice(2) || 'inicio').split('?');
+  const [ruta, qs] = (location.hash.slice(2) || rutaInicial()).split('?');
   const p = ruta.split('/');
   const params = new URLSearchParams(qs || '');
+
+  // Visitante sin cuenta
+  if (!usuario) {
+    if (p[0] === 'ingresar' || p[0] === 'registro') return vistaAcceso(p[0], sessionStorage.getItem('rescatapp-motivo') || '');
+    if (!RUTAS_PUBLICAS.includes(p[0])) {
+      try { sessionStorage.setItem('rescatapp-volver', location.hash); sessionStorage.setItem('rescatapp-motivo', 'Inicia sesión o crea una cuenta gratis para continuar.'); } catch { /* nada */ }
+      return vistaAcceso('ingresar', 'Inicia sesión o crea una cuenta gratis para continuar.');
+    }
+    if (!$('.barra-publica')) dibujarPublico();
+  } else if (p[0] === 'ingresar' || p[0] === 'registro') {
+    location.replace('#/' + rutaInicial()); return;
+  }
+
   const c = $('#contenido');
+  if (!c) return;
   c.innerHTML = cargando();
   window.scrollTo(0, 0);
   try {
-    if (p[0] === 'inicio') await vistaInicio(c);
-    else if (p[0] === 'rescates' && p[1] === 'nuevo') await vistaFormAnimal(c);
-    else if (p[0] === 'rescates') await vistaRescates(c, params);
-    else if (p[0] === 'animal' && p[2] === 'editar') await vistaFormAnimal(c, p[1]);
-    else if (p[0] === 'animal') await vistaFicha(c, p[1], params.get('tab') || 'datos');
-    else if (p[0] === 'adopciones' && p[1] === 'nueva') await vistaFormAdopcion(c, params.get('animal'));
-    else if (p[0] === 'adopciones') await vistaAdopciones(c, params);
-    else if (p[0] === 'adopcion') await vistaAdopcion(c, p[1]);
-    else if (p[0] === 'equipo' && usuario.rol === 'admin') await vistaEquipo(c);
+    const equipo = esEquipo();
+    if (p[0] === 'buscar') await vistaBuscar(c, params);
+    else if (p[0] === 'clinica' && p[1]) await vistaClinicaPublica(c, p[1], params);
+    else if (p[0] === 'enviar') await vistaEnviarCaso(c, params);
+    else if (p[0] === 'mis-casos') await vistaMisCasos(c);
+    else if (p[0] === 'caso' && p[1]) await vistaCaso(c, p[1]);
     else if (p[0] === 'perfil') vistaPerfil(c);
-    else c.innerHTML = `<div class="vacio"><span class="vacio__icono">🔍</span><h1>Página no encontrada</h1><p><a href="#/inicio">Volver al inicio</a></p></div>`;
-    marcarMenu(p[0] === 'rescates' && p[1] === 'nuevo' ? 'nuevo' : p[0] === 'animal' ? 'rescates' : p[0] === 'adopcion' ? 'adopciones' : p[0]);
+    else if (p[0] === 'bandeja' && esClinica()) await vistaBandeja(c, params);
+    else if (p[0] === 'mi-clinica' && esClinica()) await vistaMiClinica(c);
+    else if (equipo && p[0] === 'inicio') await vistaInicio(c);
+    else if (equipo && p[0] === 'rescates' && p[1] === 'nuevo') await vistaFormAnimal(c);
+    else if (equipo && p[0] === 'rescates') await vistaRescates(c, params);
+    else if (equipo && p[0] === 'animal' && p[2] === 'editar') await vistaFormAnimal(c, p[1]);
+    else if (equipo && p[0] === 'animal') await vistaFicha(c, p[1], params.get('tab') || 'datos');
+    else if (equipo && p[0] === 'adopciones' && p[1] === 'nueva') await vistaFormAdopcion(c, params.get('animal'));
+    else if (equipo && p[0] === 'adopciones') await vistaAdopciones(c, params);
+    else if (equipo && p[0] === 'adopcion') await vistaAdopcion(c, p[1]);
+    else if (esAdmin() && p[0] === 'equipo') await vistaEquipo(c);
+    else if (esAdmin() && p[0] === 'clinicas') await vistaAdminClinicas(c);
+    else c.innerHTML = `<div class="vacio"><span class="vacio__icono" aria-hidden="true">🔍</span><h1>Página no encontrada</h1><p><a href="#/${rutaInicial()}">Volver al inicio</a></p></div>`;
+    const sec = { animal: 'rescates', adopcion: 'adopciones', clinica: 'buscar', enviar: 'buscar', caso: esClinica() ? 'bandeja' : 'mis-casos' }[p[0]] || (p[0] === 'rescates' && p[1] === 'nuevo' ? 'nuevo' : p[0]);
+    marcarMenu(sec);
     const h1 = $('h1', c); if (h1) document.title = h1.textContent.trim() + ' | RescatApp';
     $('#vista').focus({ preventScroll: true });
   } catch (e) {
@@ -299,7 +399,7 @@ async function vistaRescates(c, params) {
   const animales = await api.listarAnimales();
   c.innerHTML = `${avisoDemo()}
   <div class="encabezado-vista"><div><h1>Rescates</h1><p>Todos los animales registrados.</p></div><a class="btn btn--primario" href="#/rescates/nuevo">+ Reportar rescate</a></div>
-  <form class="filtros" role="search" aria-label="Filtrar rescates" onsubmit="return false">
+  <form class="filtros" role="search" aria-label="Filtrar rescates" data-sin-envio>
     <div class="form-grupo form-grupo--busqueda"><label class="form-label" for="f-buscar">Buscar</label><input class="form-control" type="search" id="f-buscar" placeholder="Nombre, código, lugar o raza" value="${esc(params.get('q') || '')}"></div>
     <button type="button" class="btn btn--contorno filtros__boton" aria-expanded="false" aria-controls="filtros-extra">⚙ Filtros</button>
     <div class="filtros__extra" id="filtros-extra">
@@ -435,7 +535,8 @@ async function vistaFicha(c, id, tab) {
         <select class="form-control" id="cambiar-estado"${a.archivado ? ' disabled' : ''}>${opciones(ESTADOS, a.estado)}</select></div>
       <div class="acciones-fila" style="margin-top:1rem">
         <a class="btn btn--primario" href="#/animal/${a.id}/editar">✏️ Editar</a>
-        ${a.estado !== 'adoptado' && !a.archivado ? `<a class="btn btn--secundario" href="#/adopciones/nueva?animal=${a.id}">🏠 Solicitud de adopción</a>` : ''}
+        ${!a.archivado && a.estado !== 'adoptado' ? `<a class="btn btn--secundario" href="#/buscar?animal=${a.id}${a.urgencia === 'alta' ? '&urgencia=1' : ''}">🩺 Enviar a veterinaria</a>` : ''}
+        ${a.estado !== 'adoptado' && !a.archivado ? `<a class="btn btn--contorno" href="#/adopciones/nueva?animal=${a.id}">🏠 Solicitud de adopción</a>` : ''}
         <button type="button" class="btn ${a.archivado ? 'btn--contorno' : 'btn--peligro'}" id="archivar">${a.archivado ? '↩ Restaurar' : '🗄 Archivar'}</button>
       </div>
     </div>
@@ -652,10 +753,10 @@ async function vistaAdopcion(c, id) {
    EQUIPO (solo administradores) Y PERFIL
    ========================================================================== */
 async function vistaEquipo(c) {
-  // Las cuentas marcadas con "oculto: true" en Firestore (por ejemplo, la dueña
-  // o el soporte técnico) no se muestran a los demás administradores.
-  const us = (await api.listarUsuarios()).filter(u => !u.oculto || u.uid === usuario.uid);
-  c.innerHTML = `<div class="encabezado-vista"><div><h1>Equipo</h1><p>Aprueba a las personas que se registran y asigna su rol.</p></div></div>
+  // Solo cuentas del equipo del refugio. Las marcadas con "oculto: true" en
+  // Firestore (por ejemplo, la dueña) no se muestran a los demás administradores.
+  const us = (await api.listarUsuarios()).filter(u => u.tipo === 'equipo' && (!u.oculto || u.uid === usuario.uid));
+  c.innerHTML = `<div class="encabezado-vista"><div><h1>Equipo</h1><p>Aprueba a las personas del refugio que se registran y asigna su rol.</p></div></div>
   <section class="panel"><table class="tabla"><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acceso</th></tr></thead><tbody>
   ${us.map(u => `<tr><td data-label="Nombre">${esc(u.nombre)}</td><td data-label="Correo">${esc(u.email)}</td>
     <td data-label="Rol"><label class="sr-only" for="rol-${u.uid}">Rol de ${esc(u.nombre)}</label><select class="form-control" id="rol-${u.uid}" data-rol="${u.uid}" ${u.uid === usuario.uid ? 'disabled' : ''} style="min-width:150px">${opciones(ROLES, u.rol)}</select></td>
@@ -670,28 +771,445 @@ async function vistaEquipo(c) {
 }
 
 function vistaPerfil(c) {
+  const tipo = esClinica() ? 'Veterinaria / clínica' : usuario.tipo === 'equipo' ? 'Equipo del refugio – ' + (ROLES[usuario.rol] || usuario.rol) : 'Rescatista o dueño de mascota';
   c.innerHTML = `<div class="encabezado-vista"><div><h1>Mi perfil</h1></div></div>
   <section class="panel" style="max-width:560px"><div class="panel__cuerpo">
     <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1rem"><span class="avatar" style="width:64px;height:64px;font-size:1.5rem" aria-hidden="true">${esc(iniciales(usuario.nombre))}</span>
     <div><h2 style="margin:0">${esc(usuario.nombre)}</h2><p style="color:var(--color-texto-suave)">${esc(usuario.email)}</p></div></div>
-    <dl class="datos"><div><dt>Rol</dt><dd>${esc(ROLES[usuario.rol] || usuario.rol)}</dd></div><div><dt>Organización</dt><dd>${esc(ORGANIZACION)}</dd></div><div><dt>Almacenamiento</dt><dd>${MODO_DEMO ? 'Este navegador (demo)' : 'Nube (Firebase)'}</dd></div></dl>
-    ${usuario.rol === 'admin' ? `<a class="btn btn--contorno btn--bloque" href="#/equipo" style="margin-bottom:.75rem">👥 Administrar equipo</a>` : ''}
+    <dl class="datos"><div><dt>Tipo de cuenta</dt><dd>${esc(tipo)}</dd></div><div><dt>Celular</dt><dd>${esc(usuario.telefono || '—')}</dd></div><div><dt>Almacenamiento</dt><dd>${MODO_DEMO ? 'Este navegador (demo)' : 'Nube (Firebase)'}</dd></div></dl>
+    ${esAdmin() ? `<a class="btn btn--contorno btn--bloque" href="#/equipo" style="margin-bottom:.75rem">👥 Administrar equipo</a><a class="btn btn--contorno btn--bloque" href="#/clinicas" style="margin-bottom:.75rem">🏥 Administrar clínicas</a>` : ''}
+    ${esClinica() ? `<a class="btn btn--contorno btn--bloque" href="#/mi-clinica" style="margin-bottom:.75rem">🏥 Editar mi clínica</a>` : ''}
     <button class="btn btn--peligro btn--bloque" id="salir">Cerrar sesión</button>
   </div></section>`;
-  $('#salir').onclick = async () => { if (await confirmar('¿Cerrar sesión?', 'Tendrás que volver a ingresar con tu correo y contraseña.', 'Cerrar sesión')) api.salir(); };
+  $('#salir').onclick = async () => { if (await confirmar('¿Cerrar sesión?', 'Tendrás que volver a ingresar con tu correo y contraseña.', 'Cerrar sesión')) { await api.salir(); location.hash = '#/buscar'; } };
+}
+
+/* ==========================================================================
+   BUSCADOR DE VETERINARIAS (público)
+   ========================================================================== */
+function tarjetaClinica(cl, filtroEsp, animalId, urgente = false) {
+  const dist = miUbicacion && cl.lat != null && cl.lng != null ? distanciaKm(miUbicacion, cl) : null;
+  const esps = (cl.especialidades || []).slice().sort((a, b) => (b === filtroEsp) - (a === filtroEsp));
+  const enviar = `#/enviar?clinica=${cl.id}${filtroEsp ? '&problema=' + filtroEsp : ''}${animalId ? '&animal=' + animalId : ''}${urgente ? '&urgencia=1' : ''}`;
+  return `<article class="clinica-tarjeta${cl.urgencias24h ? ' clinica-tarjeta--24h' : ''}">
+    <div class="clinica-tarjeta__cabecera">
+      <span class="miniatura" aria-hidden="true">🏥</span>
+      <div class="lista__texto"><h2 class="clinica-tarjeta__nombre"><a class="card__enlace" href="#/clinica/${cl.id}${animalId ? '?animal=' + animalId : ''}">${esc(cl.nombre)}</a></h2>
+        <small>📍 ${esc([cl.zona, cl.ciudad].filter(Boolean).join(', '))}${dist != null ? ` · <strong>${dist < 1 ? Math.round(dist * 1000) + ' m' : dist.toFixed(1) + ' km'}</strong>` : ''}</small></div>
+    </div>
+    <div class="card__etiquetas">${cl.verificada ? badge('adoptado', '✔ Verificada') : ''}${cl.urgencias24h ? badge('alta', '24 horas') : ''}${cl.descuentoRescatados ? badge('baja', 'Descuento a rescatados') : ''}${cl.precioConsulta ? `<span class="badge badge--rescatado">Consulta desde ${dinero(cl.precioConsulta)}</span>` : ''}</div>
+    <div class="chips">${esps.slice(0, 6).map(k => espChip(k, k === filtroEsp)).join('')}${esps.length > 6 ? `<span class="chip">+${esps.length - 6}</span>` : ''}</div>
+    ${cl.descuentoRescatados ? `<p class="clinica-tarjeta__nota">🐾 ${esc(cl.descuentoRescatados)}</p>` : ''}
+    <div class="clinica-tarjeta__acciones">
+      <a class="btn btn--primario btn--sm" href="${enviar}">📋 Enviar caso</a>
+      ${cl.whatsapp ? `<a class="btn btn--contorno btn--sm" href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+      ${cl.telefono ? `<a class="btn btn--contorno btn--sm" href="tel:${esc(cl.telefono)}">📞 Llamar</a>` : ''}
+    </div>
+  </article>`;
+}
+
+async function vistaBuscar(c, params) {
+  const clinicas = await api.listarClinicas();
+  const animalId = params.get('animal') || '';
+  const animal = animalId && esEquipo() ? await api.obtenerAnimal(animalId) : null;
+  const ciudades = [...new Set(clinicas.map(x => x.ciudad).filter(Boolean))].sort();
+  const urg = params.get('urgencia') === '1';
+  c.innerHTML = `${avisoDemo()}
+  <section class="buscador-hero">
+    <h1>Encuentra la veterinaria indicada</h1>
+    <p>Filtra por la afección de la mascota, la urgencia y tu presupuesto. Luego envía el caso con su ficha médica.</p>
+    ${animal ? `<p class="alerta alerta--exito" style="margin-top:1rem">🐾 Buscando veterinaria para <strong>${esc(animal.nombre)}</strong> (${esc(animal.codigo)}). Su ficha médica se adjuntará al enviar el caso.</p>` : ''}
+  </section>
+  <form class="filtros filtros--buscador" role="search" aria-label="Filtrar veterinarias" data-sin-envio>
+    <div class="form-grupo form-grupo--busqueda"><label class="form-label" for="b-problema">¿Qué afección tiene?</label>
+      <select class="form-control" id="b-problema"><option value="">Cualquier afección</option>${Object.entries(ESPECIALIDADES).map(([k, v]) => `<option value="${k}"${params.get('problema') === k ? ' selected' : ''}>${v[0]} ${esc(v[1])}</option>`).join('')}</select></div>
+    <label class="casilla casilla--urgente"><input type="checkbox" id="b-urgencia"${urg ? ' checked' : ''}> 🚨 Es una emergencia (abiertas 24 h)</label>
+    <button type="button" class="btn btn--contorno filtros__boton" aria-expanded="false" aria-controls="b-extra">⚙ Más filtros</button>
+    <div class="filtros__extra" id="b-extra">
+    <div class="form-grupo"><label class="form-label" for="b-presupuesto">Presupuesto</label>
+      <select class="form-control" id="b-presupuesto"><option value="">Cualquiera</option>${opciones(PRESUPUESTOS, '')}</select></div>
+    <div class="form-grupo"><label class="form-label" for="b-ciudad">Ciudad</label>
+      <select class="form-control" id="b-ciudad"><option value="">Todas</option>${ciudades.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+    <div class="form-grupo"><label class="form-label" for="b-texto">Nombre</label><input class="form-control" type="search" id="b-texto" placeholder="Nombre de la clínica"></div>
+    <label class="casilla"><input type="checkbox" id="b-descuento"> 🐾 Con descuento a rescatados</label>
+    <label class="casilla"><input type="checkbox" id="b-verificada"> ✔ Solo verificadas</label>
+    </div>
+    <button type="button" class="btn btn--contorno" id="b-ubicacion">📍 Ordenar por cercanía</button>
+  </form>
+  <div id="b-alerta"></div>
+  <p class="resultado" id="b-resultado" aria-live="polite"></p>
+  <div class="grilla-clinicas" id="b-lista"></div>`;
+
+  const pintar = () => {
+    const esp = $('#b-problema').value, pres = Number($('#b-presupuesto').value || 0), ciu = $('#b-ciudad').value;
+    const txt = $('#b-texto').value.trim().toLowerCase(), u = $('#b-urgencia').checked, des = $('#b-descuento').checked, ver = $('#b-verificada').checked;
+    let lista = clinicas.filter(x => (!esp || (x.especialidades || []).includes(esp)) && (!pres || !x.precioConsulta || Number(x.precioConsulta) <= pres)
+      && (!ciu || x.ciudad === ciu) && (!txt || (x.nombre || '').toLowerCase().includes(txt)) && (!u || x.urgencias24h) && (!des || x.descuentoRescatados) && (!ver || x.verificada));
+    if (miUbicacion) lista = lista.map(x => ({ x, d: x.lat != null ? distanciaKm(miUbicacion, x) : 1e9 })).sort((a, b) => a.d - b.d).map(o => o.x);
+    else lista.sort((a, b) => (!!b.verificada - !!a.verificada) || (a.nombre || '').localeCompare(b.nombre || ''));
+    $('#b-alerta').innerHTML = u ? `<p class="alerta alerta--error" role="status" style="margin-bottom:1rem">🚨 Si el animal no respira, sangra mucho o está inconsciente, <strong>llama directamente</strong> a la clínica más cercana mientras lo trasladas.</p>` : '';
+    $('#b-resultado').textContent = `${lista.length} ${lista.length === 1 ? 'veterinaria encontrada' : 'veterinarias encontradas'}`;
+    $('#b-lista').innerHTML = lista.length ? lista.map(x => tarjetaClinica(x, esp, animalId, u)).join('')
+      : `<div class="vacio" style="grid-column:1/-1"><span class="vacio__icono" aria-hidden="true">🔍</span>No encontramos veterinarias con esos filtros. Prueba con menos filtros${u ? ' o llama a la clínica más cercana' : ''}.</div>`;
+  };
+  $$('.filtros--buscador input, .filtros--buscador select').forEach(el => el.addEventListener('input', pintar));
+  const bf = $('.filtros--buscador .filtros__boton');
+  bf.onclick = () => { const a = bf.getAttribute('aria-expanded') !== 'true'; bf.setAttribute('aria-expanded', a); $('#b-extra').classList.toggle('abierto', a); };
+  $('#b-ubicacion').onclick = () => {
+    if (!navigator.geolocation) return avisar('Tu navegador no permite obtener la ubicación.', 'error');
+    const b = $('#b-ubicacion'); ocupado(b, true, 'Obteniendo ubicación…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { miUbicacion = { lat: pos.coords.latitude, lng: pos.coords.longitude }; ocupado(b, false); b.textContent = '📍 Ordenadas por cercanía'; pintar(); },
+      () => { ocupado(b, false); avisar('No se pudo obtener tu ubicación. Revisa el permiso del navegador.', 'error'); },
+      { enableHighAccuracy: true, timeout: 10000 });
+  };
+  pintar();
+}
+
+async function vistaClinicaPublica(c, id, params) {
+  const cl = await api.obtenerClinica(id);
+  if (!cl || (!cl.activa && !(usuario && (usuario.uid === id || esAdmin())))) { c.innerHTML = `<p class="alerta alerta--error">Esta veterinaria no está disponible. <a href="#/buscar">Ver otras veterinarias</a></p>`; return; }
+  const animalId = params.get('animal') || '';
+  const mapa = cl.lat != null && cl.lng != null ? `https://www.google.com/maps/search/?api=1&query=${cl.lat},${cl.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([cl.nombre, cl.direccion, cl.ciudad].join(', '))}`;
+  c.innerHTML = `
+  <nav class="migas" aria-label="Ruta"><a href="#/buscar">Veterinarias</a> › ${esc(cl.nombre)}</nav>
+  ${!cl.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">Vista previa: esta clínica todavía no aparece en el buscador público.</p>` : ''}
+  <section class="panel"><div class="panel__cuerpo">
+    <div class="ficha__titulo"><h1>${esc(cl.nombre)}</h1>${cl.verificada ? badge('adoptado', '✔ Verificada por RescatApp') : ''}${cl.urgencias24h ? badge('alta', 'Emergencias 24 h') : ''}</div>
+    <p style="color:var(--color-texto-suave)">📍 ${esc([cl.direccion, cl.zona, cl.ciudad].filter(Boolean).join(' · '))}</p>
+    ${cl.descripcion ? `<p style="margin-top:1rem;white-space:pre-line">${esc(cl.descripcion)}</p>` : ''}
+    <dl class="datos">
+      <div><dt>Horario</dt><dd>${esc(cl.horario || '—')}</dd></div>
+      <div><dt>Consulta desde</dt><dd>${dinero(cl.precioConsulta)}</dd></div>
+      <div><dt>Teléfono</dt><dd>${esc(cl.telefono || '—')}</dd></div>
+      <div><dt>Rescatados</dt><dd>${esc(cl.descuentoRescatados || 'Sin beneficio publicado')}</dd></div>
+    </dl>
+    <h2 style="font-size:var(--texto-lg);margin-top:1rem">Afecciones que atiende</h2>
+    <div class="chips" style="margin-top:.5rem">${(cl.especialidades || []).map(k => espChip(k)).join('') || '—'}</div>
+    <div class="acciones-fila" style="margin-top:1.5rem">
+      <a class="btn btn--primario" href="#/enviar?clinica=${cl.id}${animalId ? '&animal=' + animalId : ''}">📋 Enviar caso con ficha médica</a>
+      ${cl.whatsapp ? `<a class="btn btn--contorno" href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+      ${cl.telefono ? `<a class="btn btn--contorno" href="tel:${esc(cl.telefono)}">📞 Llamar</a>` : ''}
+      <a class="btn btn--contorno" href="${mapa}" target="_blank" rel="noopener">🗺️ Cómo llegar</a>
+    </div>
+  </div></section>`;
+}
+
+/* ==========================================================================
+   ENVIAR CASO A UNA CLÍNICA (con ficha médica)
+   ========================================================================== */
+async function fichaDeAnimal(a) {
+  const h = await api.listarHistorial(a.id);
+  return {
+    codigo: a.codigo, nombre: a.nombre, especie: a.especie, raza: a.raza || '', sexo: a.sexo || '', edad: a.edad || '', color: a.color || '',
+    fechaRescate: a.fechaRescate || '', lugar: a.lugar || '', observaciones: a.observaciones || '',
+    historial: h.map(x => ({ tipo: x.tipo, fecha: x.fecha, descripcion: x.descripcion, veterinario: x.veterinario || '', proximaFecha: x.proximaFecha || '' }))
+  };
+}
+
+async function vistaEnviarCaso(c, params) {
+  const cl = await api.obtenerClinica(params.get('clinica') || '');
+  if (!cl || !cl.activa) { c.innerHTML = `<p class="alerta alerta--error">Elige primero una veterinaria disponible. <a href="#/buscar">Buscar veterinarias</a></p>`; return; }
+  const animales = esEquipo() ? (await api.listarAnimales()).filter(a => !a.archivado && a.estado !== 'adoptado') : [];
+  let animal = params.get('animal') ? animales.find(a => a.id === params.get('animal')) : null;
+  let fotoActual = animal?.foto || '';
+  const problema = params.get('problema') || '';
+
+  c.innerHTML = `
+  <nav class="migas" aria-label="Ruta"><a href="#/buscar">Veterinarias</a> › <a href="#/clinica/${cl.id}">${esc(cl.nombre)}</a> › Enviar caso</nav>
+  <div class="encabezado-vista"><div><h1>Enviar caso a ${esc(cl.nombre)}</h1><p>La clínica verá esta ficha y te responderá si puede recibir al animal.</p></div></div>
+  <form class="formulario" novalidate>
+    ${animales.length ? campo('animal', 'Animal del refugio (adjunta su ficha e historial)', `<select class="form-control" id="animal" name="animal"><option value="">No es un animal del refugio</option>${animales.map(a => `<option value="${a.id}"${animal && a.id === animal.id ? ' selected' : ''}>${esc(a.nombre)} (${esc(a.codigo)})</option>`).join('')}</select>`, { completo: true }) : ''}
+    <div id="aviso-ficha" class="form-grupo--completo"></div>
+    ${!esEquipo() ? campo('remitente', 'Soy', selector('remitente', { rescatista: 'Rescatista (el animal no tiene dueño)', dueno: 'Dueño(a) de la mascota' }, 'rescatista'), { completo: true }) : ''}
+    <h2 class="form-grupo--completo" style="font-size:var(--texto-lg);margin:0">Datos del animal</h2>
+    ${campo('m-nombre', 'Nombre', entrada('m-nombre', 'text', animal?.nombre || '', 'placeholder="Ej.: Toby (o “Sin nombre”)"'), { requerido: true })}
+    ${campo('m-especie', 'Especie', selector('m-especie', ESPECIES, animal?.especie || '', 'Seleccione'), { requerido: true })}
+    ${campo('m-edad', 'Edad aproximada', entrada('m-edad', 'text', animal?.edad || '', 'placeholder="Ej.: 3 años"'))}
+    ${campo('m-peso', 'Peso aproximado (kg)', entrada('m-peso', 'number', '', 'min="0" step="0.1" inputmode="decimal"'))}
+    <h2 class="form-grupo--completo" style="font-size:var(--texto-lg);margin:1rem 0 0">¿Qué le pasa?</h2>
+    ${campo('problema', 'Afección', `<select class="form-control" id="problema" name="problema" aria-describedby="problema-error"><option value="">Seleccione</option>${Object.entries(ESPECIALIDADES).filter(([k]) => (cl.especialidades || []).includes(k) || k === 'general').map(([k, v]) => `<option value="${k}"${k === problema ? ' selected' : ''}>${v[0]} ${esc(v[1])}</option>`).join('')}</select>`, { requerido: true })}
+    ${campo('urgencia', 'Urgencia', selector('urgencia', URGENCIA_CASO, params.get('urgencia') === '1' ? 'emergencia' : 'pronto'), { requerido: true })}
+    ${campo('sintomas', 'Síntomas y desde cuándo', area('sintomas', animal?.observaciones || '', 'Ej.: Desde ayer no come, vomita y está muy decaído.'), { requerido: true, completo: true })}
+    ${campo('antecedentes', 'Antecedentes (vacunas, medicamentos, alergias, enfermedades)', area('antecedentes', '', 'Ej.: Vacunado contra la rabia en 2025. Sin alergias conocidas.'), { completo: true })}
+    ${campo('presupuesto', 'Presupuesto aproximado (USD)', entrada('presupuesto', 'number', '', 'min="0" step="1" inputmode="numeric" placeholder="Ej.: 30"'), { ayuda: 'Ayuda a la clínica a proponerte opciones.' })}
+    ${campo('contacto', 'Tu celular / WhatsApp', entrada('contacto', 'tel', usuario.telefono || '', 'inputmode="tel" placeholder="0991234567"'), { requerido: true })}
+    <div class="form-grupo form-grupo--completo">
+      <span class="form-label" id="foto-etq">Foto del animal o de la lesión</span>
+      <div class="foto-campo"><div class="ficha__foto" id="foto-vista" aria-hidden="true"></div>
+        <div class="acciones-fila"><label class="btn btn--contorno btn--sm" for="foto">📷 Tomar o subir foto<input type="file" id="foto" accept="image/*" aria-labelledby="foto-etq"></label>
+        <button type="button" class="btn btn--contorno btn--sm" id="quitar-foto">Quitar foto</button></div></div>
+    </div>
+    <p class="form-grupo--completo alerta alerta--advertencia">Al enviar, compartes estos datos y tu número de contacto con ${esc(cl.nombre)} para que pueda atender el caso.</p>
+    <div class="form-acciones"><a class="btn btn--contorno" href="#/clinica/${cl.id}">Cancelar</a><button type="submit" class="btn btn--primario">📤 Enviar caso</button></div>
+  </form>`;
+
+  const form = $('form.formulario', c);
+  const pintarFoto = () => { $('#foto-vista').innerHTML = fotoActual ? `<img src="${fotoActual}" alt="">` : '📷'; $('#quitar-foto').classList.toggle('oculto', !fotoActual); };
+  const pintarFicha = async () => {
+    const caja = $('#aviso-ficha');
+    if (!animal) { caja.innerHTML = ''; return; }
+    const h = await api.listarHistorial(animal.id);
+    caja.innerHTML = `<p class="alerta alerta--exito">📎 Se adjuntará la ficha de <strong>${esc(animal.nombre)}</strong> con ${h.length} ${h.length === 1 ? 'registro' : 'registros'} del historial veterinario.</p>`;
+  };
+  pintarFoto(); pintarFicha();
+  $('#foto').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { fotoActual = await comprimirFoto(f, 560, 0.7); pintarFoto(); } catch (err) { avisar(err.message, 'error'); } };
+  $('#quitar-foto').onclick = () => { fotoActual = ''; $('#foto').value = ''; pintarFoto(); };
+  if (form.animal) form.animal.onchange = () => {
+    animal = animales.find(a => a.id === form.animal.value) || null;
+    if (animal) { form['m-nombre'].value = animal.nombre; form['m-especie'].value = animal.especie; form['m-edad'].value = animal.edad || ''; if (!form.sintomas.value) form.sintomas.value = animal.observaciones || ''; if (animal.foto) { fotoActual = animal.foto; pintarFoto(); } }
+    pintarFicha();
+  };
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!validar(form, {
+      'm-nombre': obligatorio('Escribe el nombre (o “Sin nombre”).'), 'm-especie': obligatorio('Selecciona la especie.'),
+      problema: obligatorio('Selecciona la afección.'), sintomas: (v) => v.length < 10 ? 'Describe los síntomas (mínimo 10 caracteres).' : '',
+      contacto: telefono(true)
+    })) return;
+    const v = (n) => form.elements[n] ? form.elements[n].value.trim() : '';
+    const btn = $('[type=submit]', form); ocupado(btn, true, 'Enviando…');
+    try {
+      const datos = {
+        clinicaId: cl.id, clinicaNombre: cl.nombre, clinicaWhatsapp: cl.whatsapp || cl.telefono || '',
+        remitenteNombre: usuario.nombre, remitenteEmail: usuario.email, remitenteTelefono: v('contacto'),
+        tipoRemitente: esEquipo() ? 'refugio' : v('remitente'), organizacion: esEquipo() ? ORGANIZACION : '',
+        mascota: { nombre: v('m-nombre'), especie: v('m-especie'), edad: v('m-edad'), peso: v('m-peso') },
+        problema: v('problema'), urgencia: v('urgencia'), sintomas: v('sintomas'), antecedentes: v('antecedentes'),
+        presupuesto: v('presupuesto'), foto: fotoActual, animalId: animal ? animal.id : '', ficha: animal ? await fichaDeAnimal(animal) : null
+      };
+      const sid = await api.crearSolicitud(datos, usuario);
+      avisar('Caso enviado a ' + cl.nombre + '.');
+      location.hash = '#/caso/' + sid + '?nuevo=1';
+    } catch (err) { ocupado(btn, false); avisar(mensajeError(err), 'error'); }
+  };
+}
+
+/* ==========================================================================
+   CASOS: enviados (rescatista / refugio) y recibidos (clínica)
+   ========================================================================== */
+const tarjetaCaso = (s, paraClinica) => `<a class="adopcion-tarjeta" href="#/caso/${s.id}">
+  ${s.foto ? `<span class="miniatura" aria-hidden="true"><img src="${s.foto}" alt=""></span>` : `<span class="miniatura" aria-hidden="true">${EMOJI[s.mascota?.especie] || '🐾'}</span>`}
+  <span class="lista__texto"><strong>${esc(s.mascota?.nombre || 'Sin nombre')} · ${esc(espTexto(s.problema).split(' (')[0])}</strong>
+    <small>${paraClinica ? 'De ' + esc(s.remitenteNombre) + (s.organizacion ? ' (' + esc(s.organizacion) + ')' : '') : 'Para ' + esc(s.clinicaNombre)} · ${fecha(s.creadoEn)}</small>
+    <span class="card__etiquetas" style="margin-top:.35rem">${badge(BADGE_URGENCIA[s.urgencia] || 'media', (URGENCIA_CASO[s.urgencia] || '').split(':')[0].replace(/^\S+\s/, ''))}${s.ficha ? badge('rescatado', 'Con ficha médica') : ''}</span></span>
+  ${badge(BADGE_SOLICITUD[s.estado], SOLICITUD[s.estado])}</a>`;
+
+async function vistaMisCasos(c) {
+  const lista = await api.listarSolicitudesEnviadas(usuario.uid);
+  c.innerHTML = `${avisoDemo()}<div class="encabezado-vista"><div><h1>${esEquipo() ? 'Casos enviados a veterinarias' : 'Mis casos'}</h1><p>Revisa si la clínica aceptó tu caso y su respuesta.</p></div><a class="btn btn--primario" href="#/buscar">🔎 Buscar veterinaria</a></div>
+  ${lista.length ? `<div class="pila">${lista.map(s => tarjetaCaso(s, false)).join('')}</div>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">📤</span>Todavía no has enviado casos. <a href="#/buscar">Busca una veterinaria</a> y envía el primero.</div></div>`}`;
+}
+
+async function vistaBandeja(c, params) {
+  const [perfilClinica, lista] = await Promise.all([api.obtenerClinica(usuario.uid), api.listarSolicitudesRecibidas(usuario.uid)]);
+  const filtro = params.get('estado') || 'enviada';
+  const orden = { emergencia: 0, pronto: 1, normal: 2 };
+  const vis = lista.filter(s => filtro === 'todas' || s.estado === filtro).sort((a, b) => filtro === 'enviada' ? (orden[a.urgencia] - orden[b.urgencia]) || b.creadoEn.localeCompare(a.creadoEn) : 0);
+  const n = (e) => lista.filter(s => e === 'todas' || s.estado === e).length;
+  c.innerHTML = `${avisoDemo()}
+  ${!perfilClinica ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">👋 Bienvenida. Primero <a href="#/mi-clinica"><strong>completa el perfil de tu clínica</strong></a> para aparecer en el buscador.</p>`
+    : !perfilClinica.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">⏳ Tu clínica todavía no aparece en el buscador. Se publicará cuando el equipo de RescatApp active tu suscripción.</p>` : ''}
+  <div class="encabezado-vista"><div><h1>Casos recibidos</h1><p>Animales que rescatistas y dueños quieren traer a tu clínica.</p></div></div>
+  <div class="tabs" aria-label="Filtrar por estado">${[['enviada', 'Nuevos'], ['aceptada', 'Aceptados'], ['atendida', 'Atendidos'], ['todas', 'Todos']].map(([k, t]) => `<a class="tab" href="#/bandeja?estado=${k}" ${filtro === k ? 'aria-current="page" aria-selected="true"' : ''} style="text-decoration:none">${t} (${n(k)})</a>`).join('')}</div>
+  ${vis.length ? `<div class="pila">${vis.map(s => tarjetaCaso(s, true)).join('')}</div>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">📥</span>No hay casos ${filtro === 'enviada' ? 'nuevos' : 'en esta sección'}.</div></div>`}`;
+}
+
+async function vistaCaso(c, id) {
+  const s = await api.obtenerSolicitud(id);
+  if (!s) { c.innerHTML = `<p class="alerta alerta--error">El caso no existe o no tienes acceso.</p>`; return; }
+  const soyClinica = usuario.uid === s.clinicaId;
+  const m = s.mascota || {};
+  const f = s.ficha;
+  const nuevo = /nuevo=1/.test(location.hash);
+  const mensajeWa = `Hola, soy ${s.remitenteNombre}. Les envié por RescatApp el caso de ${m.nombre || 'un animal'} (${espTexto(s.problema)}). ${s.urgencia === 'emergencia' ? '¡Es una EMERGENCIA! ' : ''}¿Pueden recibirlo?`;
+  c.innerHTML = `
+  <nav class="migas" aria-label="Ruta"><a href="#/${soyClinica ? 'bandeja' : 'mis-casos'}">${soyClinica ? 'Casos recibidos' : esEquipo() ? 'Casos enviados' : 'Mis casos'}</a> › ${esc(m.nombre || 'Caso')}</nav>
+  ${nuevo && !soyClinica ? `<div class="alerta alerta--exito" style="margin-bottom:1rem">✔ Caso enviado. Para que la clínica lo vea más rápido, avísale por WhatsApp. <a class="btn btn--primario btn--sm" style="margin-left:.5rem" target="_blank" rel="noopener" href="${enlaceWa(s.clinicaWhatsapp, mensajeWa)}">💬 Avisar a la clínica</a></div>` : ''}
+  <div class="encabezado-vista"><div><h1>${esc(m.nombre || 'Sin nombre')} · ${esc(espTexto(s.problema).split(' (')[0])}</h1>
+    <p>${soyClinica ? 'Enviado por ' + esc(s.remitenteNombre) + (s.organizacion ? ' – ' + esc(s.organizacion) : '') : 'Enviado a ' + esc(s.clinicaNombre)} · ${fecha(s.creadoEn)}</p></div>
+    ${badge(BADGE_SOLICITUD[s.estado], SOLICITUD[s.estado])}</div>
+  ${s.respuesta ? `<p class="alerta ${s.estado === 'rechazada' ? 'alerta--advertencia' : 'alerta--exito'}" style="margin-bottom:1.5rem">💬 <strong>Respuesta de la clínica:</strong> ${esc(s.respuesta)}</p>` : ''}
+  <div class="columnas">
+    <div class="pila-grande">
+      <section class="panel" aria-labelledby="t-caso"><div class="panel__encabezado"><h2 id="t-caso">Ficha del caso</h2>${badge(BADGE_URGENCIA[s.urgencia] || 'media', (URGENCIA_CASO[s.urgencia] || '').replace(/^\S+\s/, '').split(':')[0])}</div>
+        <div class="panel__cuerpo">
+          ${s.foto ? `<div class="ficha__foto" style="max-width:320px;margin-bottom:1rem"><img src="${s.foto}" alt="Foto de ${esc(m.nombre || 'el animal')}"></div>` : ''}
+          <dl class="datos"><div><dt>Especie</dt><dd>${esc(ESPECIES[m.especie] || m.especie || '—')}</dd></div><div><dt>Edad</dt><dd>${esc(m.edad || '—')}</dd></div><div><dt>Peso</dt><dd>${m.peso ? esc(m.peso) + ' kg' : '—'}</dd></div>
+            <div><dt>Afección</dt><dd>${esc(espTexto(s.problema))}</dd></div><div><dt>Presupuesto</dt><dd>${s.presupuesto ? '$' + esc(s.presupuesto) : 'No indicado'}</dd></div>
+            <div><dt>Remitente</dt><dd>${esc({ rescatista: 'Rescatista', dueno: 'Dueño(a)', refugio: 'Refugio' }[s.tipoRemitente] || '—')}</dd></div></dl>
+          <h3 style="font-size:var(--texto-base)">Síntomas</h3><p style="white-space:pre-line">${esc(s.sintomas)}</p>
+          ${s.antecedentes ? `<h3 style="font-size:var(--texto-base);margin-top:.75rem">Antecedentes</h3><p style="white-space:pre-line">${esc(s.antecedentes)}</p>` : ''}
+        </div></section>
+      ${f ? `<section class="panel" aria-labelledby="t-ficha"><div class="panel__encabezado"><h2 id="t-ficha">📎 Ficha médica del refugio – ${esc(f.codigo)}</h2></div><div class="panel__cuerpo">
+          <dl class="datos"><div><dt>Raza</dt><dd>${esc(f.raza || '—')}</dd></div><div><dt>Sexo</dt><dd>${esc(SEXOS[f.sexo] || '—')}</dd></div><div><dt>Rescatado</dt><dd>${fecha(f.fechaRescate)}</dd></div><div><dt>Lugar</dt><dd>${esc(f.lugar || '—')}</dd></div></dl>
+          ${f.observaciones ? `<p style="white-space:pre-line">${esc(f.observaciones)}</p>` : ''}
+          <h3 style="font-size:var(--texto-base);margin-top:1rem">Historial veterinario</h3>
+          ${f.historial.length ? `<ol class="linea-tiempo" style="margin-top:.75rem">${f.historial.map(x => `<li class="evento"><span class="evento__punto" aria-hidden="true">${(TIPOS[x.tipo] || ['📝'])[0]}</span><div class="evento__tarjeta"><div class="evento__cabecera"><strong>${esc((TIPOS[x.tipo] || ['', x.tipo])[1])}</strong><span class="evento__meta">${fecha(x.fecha)}</span></div><p style="white-space:pre-line">${esc(x.descripcion)}</p>${x.veterinario ? `<p class="evento__meta">👩‍⚕️ ${esc(x.veterinario)}</p>` : ''}</div></li>`).join('')}</ol>` : '<p class="evento__meta">Sin registros veterinarios.</p>'}
+        </div></section>` : ''}
+    </div>
+    <div class="pila-grande">
+      <section class="panel" aria-labelledby="t-contacto"><div class="panel__encabezado"><h2 id="t-contacto">Contacto</h2></div><div class="panel__cuerpo">
+        ${soyClinica ? `<p><strong>${esc(s.remitenteNombre)}</strong><br>${esc(s.remitenteTelefono)}<br>${esc(s.remitenteEmail || '')}</p>
+          <div class="pila" style="margin-top:1rem"><a class="btn btn--primario btn--bloque" target="_blank" rel="noopener" href="${enlaceWa(s.remitenteTelefono, `Hola ${s.remitenteNombre}, le escribimos de ${s.clinicaNombre} por el caso de ${m.nombre || 'su animal'} que nos envió por RescatApp.`)}">💬 WhatsApp</a><a class="btn btn--contorno btn--bloque" href="tel:${esc(s.remitenteTelefono)}">📞 Llamar (${esc(s.remitenteTelefono)})</a></div>`
+        : `<p><strong>${esc(s.clinicaNombre)}</strong></p>
+          <div class="pila" style="margin-top:1rem">${s.clinicaWhatsapp ? `<a class="btn btn--primario btn--bloque" target="_blank" rel="noopener" href="${enlaceWa(s.clinicaWhatsapp, mensajeWa)}">💬 WhatsApp a la clínica</a><a class="btn btn--contorno btn--bloque" href="tel:${esc(s.clinicaWhatsapp)}">📞 Llamar (${esc(s.clinicaWhatsapp)})</a>` : ''}<a class="btn btn--contorno btn--bloque" href="#/clinica/${s.clinicaId}">Ver clínica</a></div>`}
+      </div></section>
+      <section class="panel" aria-labelledby="t-acc"><div class="panel__encabezado"><h2 id="t-acc">${soyClinica ? 'Responder' : 'Estado'}</h2></div><div class="panel__cuerpo pila">
+        ${soyClinica && s.estado === 'enviada' ? `<button class="btn btn--primario btn--bloque" data-resp="aceptada">✔ Aceptar caso</button><button class="btn btn--peligro btn--bloque" data-resp="rechazada">✖ No podemos atenderlo</button>` : ''}
+        ${soyClinica && s.estado === 'aceptada' ? `<button class="btn btn--primario btn--bloque" data-resp="atendida">🩺 Marcar como atendido</button>` : ''}
+        ${!soyClinica && s.estado === 'enviada' ? `<p class="evento__meta">Esperando respuesta de la clínica.</p><button class="btn btn--contorno btn--bloque" data-cancelar>Cancelar envío</button>` : ''}
+        ${!soyClinica && s.estado === 'rechazada' ? `<a class="btn btn--primario btn--bloque" href="#/buscar?problema=${esc(s.problema)}${s.animalId ? '&animal=' + s.animalId : ''}">🔎 Buscar otra veterinaria</a>` : ''}
+        ${['atendida', 'cancelada'].includes(s.estado) || (soyClinica && s.estado === 'rechazada') || (!soyClinica && s.estado === 'aceptada') ? `<p>Estado: ${badge(BADGE_SOLICITUD[s.estado], SOLICITUD[s.estado])}</p>` : ''}
+      </div></section>
+    </div>
+  </div>`;
+  $$('[data-resp]', c).forEach(b => b.onclick = () => {
+    const nuevoEstado = b.dataset.resp;
+    const textos = { aceptada: ['Aceptar caso', 'Mensaje para el remitente', 'Ej.: Tráigalo hoy antes de las 18:00. Pregunte por la Dra. Vélez.'], rechazada: ['No podemos atenderlo', 'Motivo (opcional)', 'Ej.: No tenemos cupo hoy; le sugerimos la clínica 24 h del centro.'], atendida: ['Marcar como atendido', 'Nota final (opcional)', 'Ej.: Paciente atendido y dado de alta.'] }[nuevoEstado];
+    const d = modal(textos[0], `<form novalidate style="display:grid;gap:1rem">${campo('resp', textos[1], area('resp', '', textos[2]))}
+      <div class="form-acciones"><button type="button" class="btn btn--contorno" data-no>Volver</button><button type="submit" class="btn ${nuevoEstado === 'rechazada' ? 'btn--peligro' : 'btn--primario'}">${textos[0]}</button></div></form>`);
+    $('[data-no]', d).onclick = () => d.close();
+    $('form', d).onsubmit = async (e) => {
+      e.preventDefault();
+      const texto = $('#resp', d).value.trim();
+      try { await api.actualizarSolicitud(s.id, { estado: nuevoEstado, respuesta: texto || s.respuesta || '' }); d.close(); avisar('Respuesta guardada. Avísale también por WhatsApp.'); vistaCaso(c, id); }
+      catch (err) { avisar(mensajeError(err), 'error'); }
+    };
+  });
+  const cancelar = $('[data-cancelar]', c);
+  if (cancelar) cancelar.onclick = async () => {
+    if (!await confirmar('¿Cancelar el envío?', 'La clínica ya no verá este caso como pendiente.', 'Cancelar envío', true)) return;
+    try { await api.actualizarSolicitud(s.id, { estado: 'cancelada' }); avisar('Envío cancelado.'); vistaCaso(c, id); } catch (err) { avisar(mensajeError(err), 'error'); }
+  };
+}
+
+/* ==========================================================================
+   MI CLÍNICA (perfil editable por la veterinaria)
+   ========================================================================== */
+async function vistaMiClinica(c) {
+  const cl = await api.obtenerClinica(usuario.uid) || { nombre: usuario.nombre, telefono: usuario.telefono, whatsapp: usuario.telefono, ciudad: 'Machala', especialidades: ['general'] };
+  let ubic = cl.lat != null ? { lat: cl.lat, lng: cl.lng } : null;
+  c.innerHTML = `
+  <div class="encabezado-vista"><div><h1>Mi clínica</h1><p>Esta información aparece en el buscador para rescatistas y dueños de mascotas.</p></div>
+    ${cl.id ? (cl.activa ? badge('aprobada', 'Publicada') : badge('pendiente', 'Pendiente de activación')) : ''}</div>
+  ${cl.id && !cl.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">⏳ Tu clínica se publicará en el buscador cuando el equipo de RescatApp active tu suscripción. Mientras tanto puedes completar y revisar tu perfil.</p>` : ''}
+  <form class="formulario" novalidate>
+    ${campo('c-nombre', 'Nombre de la clínica', entrada('c-nombre', 'text', cl.nombre, 'maxlength="80"'), { requerido: true, completo: true })}
+    ${campo('c-desc', 'Descripción', area('c-desc', cl.descripcion, 'Ej.: Atención con cariño desde 2010. Contamos con quirófano y hospitalización.'), { completo: true })}
+    ${campo('c-ciudad', 'Ciudad', entrada('c-ciudad', 'text', cl.ciudad, 'placeholder="Ej.: Machala"'), { requerido: true })}
+    ${campo('c-zona', 'Barrio / sector', entrada('c-zona', 'text', cl.zona, 'placeholder="Ej.: Centro"'))}
+    ${campo('c-dir', 'Dirección', entrada('c-dir', 'text', cl.direccion, 'placeholder="Ej.: Av. 25 de Junio y Guayas"'), { requerido: true, completo: true })}
+    ${campo('c-tel', 'Teléfono', entrada('c-tel', 'tel', cl.telefono, 'inputmode="tel"'), { requerido: true })}
+    ${campo('c-wa', 'WhatsApp para casos', entrada('c-wa', 'tel', cl.whatsapp, 'inputmode="tel"'), { requerido: true })}
+    ${campo('c-horario', 'Horario', entrada('c-horario', 'text', cl.horario, 'placeholder="Ej.: Lun a Sáb, 08:00 – 19:00"'), { completo: true })}
+    <label class="casilla form-grupo--completo"><input type="checkbox" id="c-24h"${cl.urgencias24h ? ' checked' : ''}> 🚨 Atendemos emergencias las 24 horas</label>
+    <fieldset class="form-grupo form-grupo--completo" style="border:0;padding:0;margin:0">
+      <legend class="form-label form-label--requerido">Afecciones que atienden</legend>
+      <div class="casillas">${Object.entries(ESPECIALIDADES).map(([k, v]) => `<label class="casilla"><input type="checkbox" name="esp" value="${k}"${(cl.especialidades || []).includes(k) ? ' checked' : ''}> ${v[0]} ${esc(v[1])}</label>`).join('')}</div>
+      <span class="form-error" id="esp-error" aria-live="polite"></span>
+    </fieldset>
+    ${campo('c-precio', 'Consulta general desde (USD)', entrada('c-precio', 'number', cl.precioConsulta ?? '', 'min="0" step="1" inputmode="numeric"'), { ayuda: 'Se usa para el filtro de presupuesto.' })}
+    ${campo('c-desc-resc', 'Beneficio para animales rescatados', entrada('c-desc-resc', 'text', cl.descuentoRescatados, 'placeholder="Ej.: 20% de descuento en consultas"'))}
+    <div class="form-grupo form-grupo--completo">
+      <span class="form-label">Ubicación en el mapa</span>
+      <p class="form-ayuda" id="ubic-texto"></p>
+      <div class="acciones-fila"><button type="button" class="btn btn--contorno btn--sm" id="ubic-btn">📍 Usar mi ubicación actual (estando en la clínica)</button><button type="button" class="btn btn--contorno btn--sm" id="ubic-quitar">Quitar</button></div>
+    </div>
+    <div class="form-acciones">${cl.id ? `<a class="btn btn--contorno" href="#/clinica/${usuario.uid}">Ver cómo se ve</a>` : ''}<button type="submit" class="btn btn--primario">Guardar perfil</button></div>
+  </form>`;
+  const form = $('form.formulario', c);
+  const pintarUbic = () => { $('#ubic-texto').textContent = ubic ? `Guardada: ${ubic.lat.toFixed(5)}, ${ubic.lng.toFixed(5)}. Permite ordenar por cercanía.` : 'Sin ubicación. Agrégala para aparecer cuando ordenen por cercanía.'; $('#ubic-quitar').classList.toggle('oculto', !ubic); };
+  pintarUbic();
+  $('#ubic-btn').onclick = () => {
+    if (!navigator.geolocation) return avisar('Tu navegador no permite obtener la ubicación.', 'error');
+    navigator.geolocation.getCurrentPosition((p) => { ubic = { lat: p.coords.latitude, lng: p.coords.longitude }; pintarUbic(); avisar('Ubicación lista. Recuerda guardar.'); },
+      () => avisar('No se pudo obtener la ubicación. Revisa el permiso del navegador.', 'error'), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  $('#ubic-quitar').onclick = () => { ubic = null; pintarUbic(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const esps = $$('input[name=esp]:checked', form).map(x => x.value);
+    const ok = validar(form, { 'c-nombre': obligatorio('Escribe el nombre de la clínica.'), 'c-ciudad': obligatorio('Escribe la ciudad.'), 'c-dir': obligatorio('Escribe la dirección.'), 'c-tel': telefono(true), 'c-wa': telefono(true) });
+    $('#esp-error').textContent = esps.length ? '' : 'Marca al menos una afección.';
+    if (!ok || !esps.length) { if (ok) avisar('Marca al menos una afección.', 'error'); return; }
+    const v = (n) => form.elements[n].value.trim();
+    const datos = { nombre: v('c-nombre'), descripcion: v('c-desc'), ciudad: v('c-ciudad'), zona: v('c-zona'), direccion: v('c-dir'), telefono: v('c-tel'), whatsapp: v('c-wa'),
+      horario: v('c-horario'), urgencias24h: $('#c-24h').checked, especialidades: esps, precioConsulta: v('c-precio') ? Number(v('c-precio')) : null,
+      descuentoRescatados: v('c-desc-resc'), lat: ubic ? ubic.lat : null, lng: ubic ? ubic.lng : null };
+    const btn = $('[type=submit]', form); ocupado(btn, true);
+    try { await api.guardarClinica(usuario.uid, datos); avisar('Perfil de la clínica guardado.'); vistaMiClinica(c); }
+    catch (err) { ocupado(btn, false); avisar(mensajeError(err), 'error'); }
+  };
+}
+
+/* ==========================================================================
+   ADMINISTRAR CLÍNICAS (suscripciones) – solo administradores
+   ========================================================================== */
+async function vistaAdminClinicas(c) {
+  const lista = (await api.listarClinicas({ todas: true })).sort((a, b) => (a.activa - b.activa) || (a.nombre || '').localeCompare(b.nombre || ''));
+  c.innerHTML = `<div class="encabezado-vista"><div><h1>Clínicas</h1><p>Activa a las veterinarias que pagaron su suscripción para que aparezcan en el buscador.</p></div></div>
+  <p class="alerta alerta--advertencia" style="margin-bottom:1rem">✔ Marca como <strong>verificada</strong> solo una clínica que comprobaste: que existe en la dirección indicada, que tiene sus permisos de funcionamiento y que atiende las afecciones que declara.</p>
+  ${lista.length ? `<section class="panel"><table class="tabla"><thead><tr><th>Clínica</th><th>Ciudad</th><th>Contacto</th><th>Verificada</th><th>Plan</th><th>Estado</th></tr></thead><tbody>
+  ${lista.map(x => `<tr><td data-label="Clínica"><a href="#/clinica/${x.id}">${esc(x.nombre)}</a><br><small>${(x.especialidades || []).length} afecciones${x.urgencias24h ? ' · 24 h' : ''}</small></td>
+    <td data-label="Ciudad">${esc(x.ciudad || '—')}</td>
+    <td data-label="Contacto">${x.whatsapp ? `<a href="${enlaceWa(x.whatsapp, 'Hola ' + x.nombre + ', le escribimos de RescatApp por su suscripción.')}" target="_blank" rel="noopener">${esc(x.whatsapp)}</a>` : '—'}</td>
+    <td data-label="Verificada"><label class="casilla" style="min-height:0"><input type="checkbox" data-verificar="${x.id}"${x.verificada ? ' checked' : ''}> ${x.verificada ? 'Sí' : 'No'}</label></td>
+    <td data-label="Plan"><label class="sr-only" for="plan-${x.id}">Plan de ${esc(x.nombre)}</label><select class="form-control" id="plan-${x.id}" data-plan="${x.id}" style="min-width:140px">${opciones(PLANES, x.plan || '')}</select></td>
+    <td data-label="Estado"><button class="btn btn--sm ${x.activa ? 'btn--contorno' : 'btn--primario'}" data-activar="${x.id}" data-valor="${!x.activa}">${x.activa ? 'Desactivar' : 'Activar'}</button></td></tr>`).join('')}
+  </tbody></table></section>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">🏥</span>Aún no hay clínicas registradas. Pídeles que creen una cuenta como "Veterinaria o clínica" y completen su perfil.</div></div>`}`;
+  $$('[data-activar]', c).forEach(b => b.onclick = async () => {
+    const activar = b.dataset.valor === 'true';
+    const x = lista.find(y => y.id === b.dataset.activar);
+    try { await api.administrarClinica(x.id, { activa: activar, ...(activar && !x.plan ? { plan: 'prueba' } : {}) }); avisar(activar ? 'Clínica publicada en el buscador.' : 'Clínica retirada del buscador.'); vistaAdminClinicas(c); }
+    catch (e) { avisar(mensajeError(e), 'error'); }
+  });
+  $$('[data-plan]', c).forEach(s => s.onchange = async () => {
+    const x = lista.find(y => y.id === s.dataset.plan);
+    try { await api.administrarClinica(x.id, { plan: s.value }); avisar('Plan actualizado.'); } catch (e) { avisar(mensajeError(e), 'error'); }
+  });
+  $$('[data-verificar]', c).forEach(ch => ch.onchange = async () => {
+    try { await api.administrarClinica(ch.dataset.verificar, { verificada: ch.checked }); avisar(ch.checked ? 'Clínica marcada como verificada.' : 'Se quitó el sello de verificada.'); vistaAdminClinicas(c); }
+    catch (e) { avisar(mensajeError(e), 'error'); }
+  });
 }
 
 /* ==========================================================================
    INICIO DE LA APLICACIÓN
    ========================================================================== */
+let ultimoUid = null;
+/* Formularios de filtros: no se envían (Enter no recarga la página) */
+document.addEventListener('submit', (e) => { if (e.target.matches('[data-sin-envio]')) e.preventDefault(); });
 window.addEventListener('hashchange', enrutar);
 api.alCambiarSesion((u) => {
   usuario = u;
-  if (!u) { if (location.hash && !location.hash.startsWith('#/inicio')) history.replaceState(null, '', '#/inicio'); return vistaAcceso(); }
-  if (!u.aprobado) return vistaPendiente();
+  if (!u) { if (!location.hash || location.hash === '#/') history.replaceState(null, '', '#/buscar'); dibujarPublico(); return enrutar(); }
+  if (u.tipo === 'equipo' && !u.aprobado) return vistaPendiente();
   dibujarEstructura();
+  let volver = '';
+  try { volver = sessionStorage.getItem('rescatapp-volver') || ''; sessionStorage.removeItem('rescatapp-volver'); sessionStorage.removeItem('rescatapp-motivo'); } catch { /* nada */ }
+  // Rutas que sirven para cualquier tipo de cuenta; las demás dependen del tipo
+  const permitida = (h) => /^#\/(buscar|clinica\/|enviar|caso\/|mis-casos|perfil)/.test(h)
+    || (esClinica() && /^#\/(bandeja|mi-clinica)/.test(h))
+    || (esEquipo() && /^#\/(inicio|rescates|animal|adopcion|equipo|clinicas)/.test(h));
+  if (volver && permitida(volver)) location.hash = volver;
+  else if (u.uid !== ultimoUid && !permitida(location.hash)) location.hash = '#/' + rutaInicial();
+  ultimoUid = u.uid;
   enrutar();
 });
+
+/* Botón "Aa": agranda la letra de toda la app y lo recuerda en este dispositivo */
+(() => {
+  const b = $('#boton-letra'); if (!b) return;
+  const pintar = () => { const g = document.documentElement.classList.contains('texto-grande'); b.setAttribute('aria-pressed', g); b.lastElementChild.textContent = g ? 'Letra normal' : 'Letra grande'; };
+  b.onclick = () => {
+    const g = document.documentElement.classList.toggle('texto-grande');
+    try { localStorage.setItem('rescatapp-letra', g ? 'grande' : 'normal'); } catch { /* nada */ }
+    pintar(); avisar(g ? 'Letra grande activada.' : 'Letra normal.');
+  };
+  pintar();
+})();
 
 /* Permite instalar la app en el celular (PWA) */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
