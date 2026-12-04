@@ -109,20 +109,28 @@ service cloud.firestore {
     // Solo usuarios con cuenta ven las clínicas activas.
     // Cada clínica edita su propio perfil, pero solo un admin la activa,
     // le asigna plan o le pone el sello de "verificada".
+    // Un administrador también puede agregar veterinarias sin cuenta (sinCuenta = true).
     match /clinicas/{clinicaId} {
       allow read: if conSesion() && (resource.data.activa == true
                   || request.auth.uid == clinicaId
                   || admin());
-      allow create: if conSesion() && request.auth.uid == clinicaId
+      allow create: if (conSesion() && request.auth.uid == clinicaId
                     && perfil().get('tipo', '') == 'clinica'
                     && d().activa == false && d().plan == ''
                     && d().get('verificada', false) == false
-                    && clinicaValida();
+                    && d().get('sinCuenta', false) == false
+                    && clinicaValida())
+                    || (admin() && d().sinCuenta == true && d().activa is bool
+                        && d().plan == '' && d().verificada == false && clinicaValida());
       allow update: if (conSesion() && request.auth.uid == clinicaId
                         && d().activa == resource.data.activa
                         && d().plan == resource.data.plan
                         && d().get('verificada', false) == resource.data.get('verificada', false)
+                        && d().get('sinCuenta', false) == false
                         && clinicaValida())
+                    || (admin() && resource.data.get('sinCuenta', false) == true && d().sinCuenta == true
+                        && d().activa is bool && d().get('verificada', false) is bool
+                        && d().plan in ['', 'prueba', 'mensual', 'anual'] && clinicaValida())
                     || (admin() && soloCambia(['activa', 'plan', 'verificada'])
                         && d().activa is bool && d().get('verificada', false) is bool
                         && d().plan in ['', 'prueba', 'mensual', 'anual']);
@@ -140,6 +148,7 @@ service cloud.firestore {
                     && d().remitenteUid == request.auth.uid
                     && d().estado == 'enviada' && d().respuesta == ''
                     && get(/databases/$(database)/documents/clinicas/$(d().clinicaId)).data.activa == true
+                    && get(/databases/$(database)/documents/clinicas/$(d().clinicaId)).data.get('sinCuenta', false) == false
                     && d().problema in afecciones()
                     && d().urgencia in ['emergencia', 'pronto', 'normal']
                     && d().mascota is map && texto(d().mascota.nombre, 120)

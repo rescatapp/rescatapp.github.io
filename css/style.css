@@ -1692,3 +1692,4 @@ figure img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .acceso__vet { font-size: .9rem; }
   .acceso__credito { font-size: .7rem; }
 }
+.acciones-celda { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }

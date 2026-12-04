@@ -156,6 +156,10 @@ async function crearApiFirebase() {
       else await F.setDoc(ref, { ...datos, activa: false, plan: '', verificada: false, creadoEn: ahora(), actualizadoEn: ahora() });
     },
     async administrarClinica(id, datos) { await F.updateDoc(F.doc(db, 'clinicas', id), datos); },
+    // Veterinarias agregadas por un administrador (sin cuenta propia en la app)
+    async crearClinicaAdmin(datos) { const r = await F.addDoc(col('clinicas'), { ...datos, sinCuenta: true, plan: '', verificada: false, creadoEn: ahora(), actualizadoEn: ahora() }); return r.id; },
+    async editarClinicaAdmin(id, datos) { await F.updateDoc(F.doc(db, 'clinicas', id), { ...datos, actualizadoEn: ahora() }); },
+    async eliminarClinica(id) { await F.deleteDoc(F.doc(db, 'clinicas', id)); },
 
     /* --- Solicitudes de atención (casos enviados a clínicas) --- */
     async crearSolicitud(datos, usuario) {
@@ -273,6 +277,9 @@ function crearApiDemo() {
       guardar(d);
     },
     async administrarClinica(cid, datos) { await espera(); const d = leer(); Object.assign(d.clinicas.find(c => c.id === cid), datos); guardar(d); },
+    async crearClinicaAdmin(datos) { await espera(); const d = leer(); const c = { ...datos, id: id(), sinCuenta: true, plan: '', verificada: false, creadoEn: ahora(), actualizadoEn: ahora() }; d.clinicas.push(c); guardar(d); return c.id; },
+    async editarClinicaAdmin(cid, datos) { await espera(); const d = leer(); Object.assign(d.clinicas.find(c => c.id === cid), datos, { actualizadoEn: ahora() }); guardar(d); },
+    async eliminarClinica(cid) { await espera(); const d = leer(); d.clinicas = d.clinicas.filter(c => c.id !== cid); guardar(d); },
 
     async crearSolicitud(datos, usuario) { await espera(); const d = leer(); const s = { ...datos, id: id(), remitenteUid: usuario.uid, estado: 'enviada', respuesta: '', creadoEn: ahora(), actualizadoEn: ahora() }; d.solicitudes.unshift(s); guardar(d); return s.id; },
     async listarSolicitudesEnviadas(uid) { await espera(); return leer().solicitudes.filter(s => s.remitenteUid === uid).sort(porFecha); },

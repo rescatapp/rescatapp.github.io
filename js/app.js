@@ -150,7 +150,6 @@ const img = (k, ancho = 800, clase = '', decorativa = false) => {
   const f = FOTOS[k]; const url = /^https?:/.test(f.src) ? `${f.src}?auto=format&fit=crop&w=${ancho}&q=70` : f.src;
   return `<img class="${clase}" src="${url}" alt="${decorativa ? '' : esc(f.alt)}" loading="lazy" decoding="async">`;
 };
-const creditoFotos = () => `<p class="credito-fotos">Fotos: ${[...new Set(Object.values(FOTOS).filter(f => /unsplash/.test(f.src)).map(f => f.autor))].map(esc).join(', ')} en Unsplash · Hecho con cariño en Machala 🐾</p>`;
 // Si una foto no carga (sin internet), se oculta sin mostrar un ícono roto
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('img-fallida'); }, true);
 
@@ -208,8 +207,6 @@ function vistaAcceso(modo = 'ingresar', mensaje = '') {
         <figure class="collage__foto collage__foto--c">${img('labrador', 420, '', true)}</figure>
         <span class="collage__sello">❤️ Adopta, no compres</span>
       </div>
-      <p class="acceso__vet">🩺 ¿Tienes una veterinaria o eres veterinario independiente? <a href="#/registro">Crea tu cuenta</a> y elige <strong>“Clínica veterinaria”</strong>.</p>
-      <p class="acceso__credito">Fotos: Unsplash</p>
     </section>
     <section class="acceso__formulario">
       <div class="tarjeta-acceso">
@@ -394,6 +391,8 @@ async function enrutar() {
     else if (equipo && p[0] === 'adopciones') await vistaAdopciones(c, params);
     else if (equipo && p[0] === 'adopcion') await vistaAdopcion(c, p[1]);
     else if (esAdmin() && p[0] === 'equipo') await vistaEquipo(c);
+    else if (esAdmin() && p[0] === 'clinicas' && p[1] === 'nueva') await vistaMiClinica(c, 'nueva');
+    else if (esAdmin() && p[0] === 'clinicas' && p[1] === 'editar' && p[2]) await vistaMiClinica(c, p[2]);
     else if (esAdmin() && p[0] === 'clinicas') await vistaAdminClinicas(c);
     else c.innerHTML = `<div class="vacio"><span class="vacio__icono" aria-hidden="true">🔍</span><h1>Página no encontrada</h1><p><a href="#/${rutaInicial()}">Volver al inicio</a></p></div>`;
     const sec = { animal: 'rescates', adopcion: 'adopciones', clinica: 'buscar', enviar: 'buscar', caso: esClinica() ? 'bandeja' : 'mis-casos' }[p[0]] || (p[0] === 'rescates' && p[1] === 'nuevo' ? 'nuevo' : p[0]);
@@ -871,8 +870,8 @@ function tarjetaClinica(cl, filtroEsp, animalId, urgente = false, presupuesto = 
     <div class="chips">${esps.slice(0, 6).map(k => espChip(k, k === filtroEsp)).join('')}${esps.length > 6 ? `<span class="chip">+${esps.length - 6}</span>` : ''}</div>
     ${cl.descuentoRescatados ? `<p class="clinica-tarjeta__nota">🐾 ${esc(cl.descuentoRescatados)}</p>` : ''}
     <div class="clinica-tarjeta__acciones">
-      <a class="btn btn--primario btn--sm" href="${enviar}">📋 Enviar caso</a>
-      ${cl.whatsapp ? `<a class="btn btn--contorno btn--sm" href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+      ${cl.sinCuenta ? '' : `<a class="btn btn--primario btn--sm" href="${enviar}">📋 Enviar caso</a>`}
+      ${cl.whatsapp ? `<a class="btn ${cl.sinCuenta ? 'btn--primario' : 'btn--contorno'} btn--sm" href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
       ${cl.telefono ? `<a class="btn btn--contorno btn--sm" href="tel:${esc(cl.telefono)}">📞 Llamar</a>` : ''}
     </div>
   </article>`;
@@ -933,8 +932,7 @@ async function vistaBuscar(c, params) {
       <li><span class="pasos__num">3</span><strong>Envía el caso</strong><span>La clínica responde y te escribe por WhatsApp.</span></li>
     </ol>
   </section>
-`}
-  ${creditoFotos()}`;
+`}`;
 
   const pintar = () => {
     const esp = $('#b-problema').value, pres = Number($('#b-presupuesto').value || 0), ciu = $('#b-ciudad').value;
@@ -1002,7 +1000,7 @@ async function vistaClinicaPublica(c, id, params) {
     <h2 style="font-size:var(--texto-lg);margin-top:1rem">Afecciones que atiende</h2>
     <div class="chips" style="margin-top:.5rem">${(cl.especialidades || []).map(k => espChip(k)).join('') || '—'}</div>
     <div class="acciones-fila" style="margin-top:1.5rem">
-      <a class="btn btn--primario" href="#/enviar?clinica=${cl.id}${animalId ? '&animal=' + animalId : ''}">📋 Enviar caso con ficha médica</a>
+      ${cl.sinCuenta ? '' : `<a class="btn btn--primario" href="#/enviar?clinica=${cl.id}${animalId ? '&animal=' + animalId : ''}">📋 Enviar caso con ficha médica</a>`}
       ${cl.whatsapp ? `<a class="btn btn--contorno" href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
       ${cl.telefono ? `<a class="btn btn--contorno" href="tel:${esc(cl.telefono)}">📞 Llamar</a>` : ''}
       <a class="btn btn--contorno" href="${mapa}" target="_blank" rel="noopener">🗺️ Cómo llegar</a>
@@ -1024,6 +1022,7 @@ async function fichaDeAnimal(a) {
 
 async function vistaEnviarCaso(c, params) {
   const cl = await api.obtenerClinica(params.get('clinica') || '');
+  if (cl && cl.sinCuenta) { c.innerHTML = `<p class="alerta alerta--advertencia">${esc(cl.nombre)} todavía no recibe casos por la app. Escríbele por WhatsApp${cl.whatsapp ? `: <a href="${enlaceWa(cl.whatsapp, 'Hola, les escribo desde RescatApp.')}" target="_blank" rel="noopener">${esc(cl.whatsapp)}</a>` : ''} o <a href="#/buscar">elige otra veterinaria</a>.</p>`; return; }
   if (!cl || !cl.activa) { c.innerHTML = `<p class="alerta alerta--error">Elige primero una veterinaria disponible. <a href="#/buscar">Buscar veterinarias</a></p>`; return; }
   const animales = esEquipo() ? (await api.listarAnimales()).filter(a => !a.archivado && a.estado !== 'adoptado') : [];
   let animal = params.get('animal') ? animales.find(a => a.id === params.get('animal')) : null;
@@ -1203,13 +1202,24 @@ async function vistaCaso(c, id) {
 /* ==========================================================================
    MI CLÍNICA (perfil editable por la veterinaria)
    ========================================================================== */
-async function vistaMiClinica(c) {
-  const cl = await api.obtenerClinica(usuario.uid) || { nombre: usuario.nombre, telefono: usuario.telefono, whatsapp: usuario.telefono, ciudad: 'Machala', especialidades: ['general'] };
+// adminId: undefined → la clínica edita su propio perfil · 'nueva' o un id → el administrador agrega/edita una veterinaria
+async function vistaMiClinica(c, adminId) {
+  const modoAdmin = adminId !== undefined;
+  let cl;
+  if (!modoAdmin) cl = await api.obtenerClinica(usuario.uid) || { nombre: usuario.nombre, telefono: usuario.telefono, whatsapp: usuario.telefono, ciudad: 'Machala', especialidades: ['general'] };
+  else if (adminId === 'nueva') cl = { ciudad: 'Machala', especialidades: ['general'], activa: true };
+  else {
+    cl = await api.obtenerClinica(adminId);
+    if (!cl || !cl.sinCuenta) { c.innerHTML = `<p class="alerta alerta--error">Solo puedes editar aquí las veterinarias que agregaste tú. Las que tienen cuenta propia editan su perfil ellas mismas. <a href="#/clinicas">Volver</a></p>`; return; }
+  }
   let ubic = cl.lat != null ? { lat: cl.lat, lng: cl.lng } : null;
-  c.innerHTML = `
+  c.innerHTML = modoAdmin ? `
+  <nav class="migas" aria-label="Ruta"><a href="#/clinicas">Clínicas</a> › ${adminId === 'nueva' ? 'Agregar veterinaria' : esc(cl.nombre)}</nav>
+  <div class="encabezado-vista"><div><h1>${adminId === 'nueva' ? 'Agregar veterinaria' : 'Editar veterinaria'}</h1><p>Registra una veterinaria que ya conoces. Aparecerá en el buscador con su WhatsApp y teléfono.</p></div></div>` : `
   <div class="encabezado-vista"><div><h1>Mi clínica</h1><p>Esta información aparece en el buscador para rescatistas y dueños de mascotas.</p></div>
     ${cl.id ? (cl.activa ? badge('aprobada', 'Publicada') : badge('pendiente', 'Pendiente de activación')) : ''}</div>
-  ${cl.id && !cl.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">⏳ Tu clínica se publicará en el buscador cuando el equipo de RescatApp active tu suscripción. Mientras tanto puedes completar y revisar tu perfil.</p>` : ''}
+  ${cl.id && !cl.activa ? `<p class="alerta alerta--advertencia" style="margin-bottom:1rem">⏳ Tu clínica se publicará en el buscador cuando el equipo de RescatApp active tu suscripción. Mientras tanto puedes completar y revisar tu perfil.</p>` : ''}`;
+  c.innerHTML += `
   <form class="formulario" novalidate>
     ${campo('c-nombre', 'Nombre de la clínica', entrada('c-nombre', 'text', cl.nombre, 'maxlength="80"'), { requerido: true, completo: true })}
     ${campo('c-desc', 'Descripción', area('c-desc', cl.descripcion, 'Ej.: Atención con cariño desde 2010. Contamos con quirófano y hospitalización.'), { completo: true })}
@@ -1231,9 +1241,10 @@ async function vistaMiClinica(c) {
     <div class="form-grupo form-grupo--completo">
       <span class="form-label">Ubicación en el mapa</span>
       <p class="form-ayuda" id="ubic-texto"></p>
-      <div class="acciones-fila"><button type="button" class="btn btn--contorno btn--sm" id="ubic-btn">📍 Usar mi ubicación actual (estando en la clínica)</button><button type="button" class="btn btn--contorno btn--sm" id="ubic-quitar">Quitar</button></div>
+      <div class="acciones-fila"><button type="button" class="btn btn--contorno btn--sm" id="ubic-btn">📍 Usar mi ubicación actual${modoAdmin ? '' : ' (estando en la clínica)'}</button><button type="button" class="btn btn--contorno btn--sm" id="ubic-quitar">Quitar</button></div>
     </div>
-    <div class="form-acciones">${cl.id ? `<a class="btn btn--contorno" href="#/clinica/${usuario.uid}">Ver cómo se ve</a>` : ''}<button type="submit" class="btn btn--primario">Guardar perfil</button></div>
+    ${modoAdmin ? `<label class="casilla form-grupo--completo"><input type="checkbox" id="c-activa"${cl.activa ? ' checked' : ''}> ✅ Mostrar en el buscador</label>` : ''}
+    <div class="form-acciones">${modoAdmin ? `<a class="btn btn--contorno" href="#/clinicas">Cancelar</a>` : cl.id ? `<a class="btn btn--contorno" href="#/clinica/${usuario.uid}">Ver cómo se ve</a>` : ''}<button type="submit" class="btn btn--primario">${modoAdmin ? 'Guardar veterinaria' : 'Guardar perfil'}</button></div>
   </form>`;
   const form = $('form.formulario', c);
   const pintarUbic = () => { $('#ubic-texto').textContent = ubic ? `Guardada: ${ubic.lat.toFixed(5)}, ${ubic.lng.toFixed(5)}. Permite ordenar por cercanía.` : 'Sin ubicación. Agrégala para aparecer cuando ordenen por cercanía.'; $('#ubic-quitar').classList.toggle('oculto', !ubic); };
@@ -1256,7 +1267,13 @@ async function vistaMiClinica(c) {
       horario: v('c-horario'), urgencias24h: $('#c-24h').checked, especialidades: esps, precioConsulta: v('c-precio') ? Number(v('c-precio')) : null,
       descuentoRescatados: v('c-desc-resc'), lat: ubic ? ubic.lat : null, lng: ubic ? ubic.lng : null };
     const btn = $('[type=submit]', form); ocupado(btn, true);
-    try { await api.guardarClinica(usuario.uid, datos); avisar('Perfil de la clínica guardado.'); vistaMiClinica(c); }
+    try {
+      if (modoAdmin) {
+        datos.activa = $('#c-activa').checked;
+        if (adminId === 'nueva') await api.crearClinicaAdmin(datos); else await api.editarClinicaAdmin(adminId, datos);
+        avisar(`${datos.nombre} se guardó.`); location.hash = '#/clinicas';
+      } else { await api.guardarClinica(usuario.uid, datos); avisar('Perfil de la clínica guardado.'); vistaMiClinica(c); }
+    }
     catch (err) { ocupado(btn, false); avisar(mensajeError(err), 'error'); }
   };
 }
@@ -1266,16 +1283,23 @@ async function vistaMiClinica(c) {
    ========================================================================== */
 async function vistaAdminClinicas(c) {
   const lista = (await api.listarClinicas({ todas: true })).sort((a, b) => (a.activa - b.activa) || (a.nombre || '').localeCompare(b.nombre || ''));
-  c.innerHTML = `<div class="encabezado-vista"><div><h1>Clínicas</h1><p>Activa a las veterinarias que pagaron su suscripción para que aparezcan en el buscador.</p></div></div>
+  c.innerHTML = `<div class="encabezado-vista"><div><h1>Clínicas</h1><p>Agrega las veterinarias con las que trabajas o activa las que se registraron solas.</p></div>
+    <a class="btn btn--primario" href="#/clinicas/nueva">+ Agregar veterinaria</a></div>
   <p class="alerta alerta--advertencia" style="margin-bottom:1rem">✔ Marca como <strong>verificada</strong> solo una clínica que comprobaste: que existe en la dirección indicada, que tiene sus permisos de funcionamiento y que atiende las afecciones que declara.</p>
-  ${lista.length ? `<section class="panel"><table class="tabla"><thead><tr><th>Clínica</th><th>Ciudad</th><th>Contacto</th><th>Verificada</th><th>Plan</th><th>Estado</th></tr></thead><tbody>
-  ${lista.map(x => `<tr><td data-label="Clínica"><a href="#/clinica/${x.id}">${esc(x.nombre)}</a><br><small>${(x.especialidades || []).length} afecciones${x.urgencias24h ? ' · 24 h' : ''}</small></td>
+  ${lista.length ? `<section class="panel"><table class="tabla"><thead><tr><th>Clínica</th><th>Ciudad</th><th>Contacto</th><th>Verificada</th><th>Plan</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+  ${lista.map(x => `<tr><td data-label="Clínica"><a href="#/clinica/${x.id}">${esc(x.nombre)}</a><br><small>${(x.especialidades || []).length} afecciones${x.urgencias24h ? ' · 24 h' : ''}${x.sinCuenta ? ' · agregada por ti' : ' · tiene cuenta'}</small></td>
     <td data-label="Ciudad">${esc(x.ciudad || '—')}</td>
     <td data-label="Contacto">${x.whatsapp ? `<a href="${enlaceWa(x.whatsapp, 'Hola ' + x.nombre + ', le escribimos de RescatApp por su suscripción.')}" target="_blank" rel="noopener">${esc(x.whatsapp)}</a>` : '—'}</td>
     <td data-label="Verificada"><label class="casilla" style="min-height:0"><input type="checkbox" data-verificar="${x.id}"${x.verificada ? ' checked' : ''}> ${x.verificada ? 'Sí' : 'No'}</label></td>
     <td data-label="Plan"><label class="sr-only" for="plan-${x.id}">Plan de ${esc(x.nombre)}</label><select class="form-control" id="plan-${x.id}" data-plan="${x.id}" style="min-width:140px">${opciones(PLANES, x.plan || '')}</select></td>
-    <td data-label="Estado"><button class="btn btn--sm ${x.activa ? 'btn--contorno' : 'btn--primario'}" data-activar="${x.id}" data-valor="${!x.activa}">${x.activa ? 'Desactivar' : 'Activar'}</button></td></tr>`).join('')}
-  </tbody></table></section>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">🏥</span>Aún no hay clínicas registradas. Pídeles que creen una cuenta como "Veterinaria o clínica" y completen su perfil.</div></div>`}`;
+    <td data-label="Estado"><button class="btn btn--sm ${x.activa ? 'btn--contorno' : 'btn--primario'}" data-activar="${x.id}" data-valor="${!x.activa}">${x.activa ? 'Desactivar' : 'Activar'}</button></td>
+    <td data-label="Acciones">${x.sinCuenta ? `<div class="acciones-celda"><a class="btn btn--contorno btn--sm" href="#/clinicas/editar/${x.id}">✏️ Editar</a><button class="btn btn--contorno btn--sm" data-borrar="${x.id}">🗑 Eliminar</button></div>` : '<small>La edita la clínica</small>'}</td></tr>`).join('')}
+  </tbody></table></section>` : `<div class="panel"><div class="vacio"><span class="vacio__icono" aria-hidden="true">🏥</span>Aún no hay veterinarias. Toca <strong>“+ Agregar veterinaria”</strong> para registrar la primera.</div></div>`}`;
+  $$('[data-borrar]', c).forEach(b => b.onclick = async () => {
+    const x = lista.find(y => y.id === b.dataset.borrar);
+    if (!(await confirmar(`¿Eliminar ${x.nombre}?`, 'Dejará de aparecer en el buscador. Esta acción no se puede deshacer.', 'Eliminar', true))) return;
+    try { await api.eliminarClinica(x.id); avisar('Veterinaria eliminada.'); vistaAdminClinicas(c); } catch (e) { avisar(mensajeError(e), 'error'); }
+  });
   $$('[data-activar]', c).forEach(b => b.onclick = async () => {
     const activar = b.dataset.valor === 'true';
     const x = lista.find(y => y.id === b.dataset.activar);
